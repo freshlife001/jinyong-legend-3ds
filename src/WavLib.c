@@ -88,154 +88,65 @@ WAVInfo_t WAV_Open(const char *File) {
   struct WAVInfo *W;
   FILE  *f;
 
-  if((W=(struct WAVInfo*)calloc(sizeof(struct WAVInfo),1))==NULL)
-    Error("calloc failed");
- 
-  /* Open the file for binary reads */
-  if ((f = fopen(File, "rb")) == NULL) {
+  W = calloc(1, sizeof(*W));
+  if (!W) return NULL;
+  f = fopen(File, "rb");
+  if (!f) {
     free(W);
     return NULL;
   }
 
-  /* Read the header block */
-  if(fread(&W->WAVHead,1,sizeof(WAVHeader_t),f)!=sizeof(WAVHeader_t))
-    Error("fread returned the wrong count");
- 
-  /* Validate the header block */
-  if(strncmp(W->WAVHead.riff,"RIFF",4)!=0)
-    Error("Not at valid wav file ('RIFF' missing or incorrect)");
+  WAVHeader_t *header = &W->WAVHead;
+  if (fread(header, 1, sizeof(*header), f) != sizeof(*header) ||
+      memcmp(header->riff, "RIFF", 4) || memcmp(header->wavefmt, "WAVEfmt ", 8) ||
+      memcmp(header->data, "data", 4))
+    goto failed;
 
-  if(strncmp(W->WAVHead.wavefmt,"WAVEfmt",7)!=0)
-     Error("Not at valid wav file ('WAVEfmt' missing or incorrect)");
+  FixEndianS(&header->format_tag);
+  FixEndianS(&header->channels);
+  FixEndianS(&header->BlockAlign);
+  FixEndianS(&header->wBitsPerSample);
+  FixEndianL(&header->TotLen);
+  FixEndianL(&header->Len);
+  FixEndianL(&header->SamplesPerSec);
+  FixEndianL(&header->AvgBytesPerSec);
+  FixEndianL(&header->datalen);
+  if (header->format_tag != 1 || header->channels <= 0 ||
+      (header->wBitsPerSample != 8 && header->wBitsPerSample != 16) ||
+      header->SamplesPerSec <= 0 || header->datalen <= 0 ||
+      header->datalen % (header->channels * (header->wBitsPerSample / 8)) != 0)
+    goto failed;
 
-  /* Fix the endians for the fields */
-  FixEndianS(&W->WAVHead.format_tag); 
-  FixEndianS(&W->WAVHead.channels);
-  FixEndianS(&W->WAVHead.BlockAlign);   
-  FixEndianS(&W->WAVHead.wBitsPerSample); 
-  FixEndianL(&W->WAVHead.TotLen);
-  FixEndianL(&W->WAVHead.Len);
-  FixEndianL(&W->WAVHead.SamplesPerSec);
-  FixEndianL(&W->WAVHead.AvgBytesPerSec);
-  FixEndianL(&W->WAVHead.datalen);
+  W->RawData = malloc(header->datalen);
+  if (!W->RawData || fread(W->RawData, 1, header->datalen, f) != (size_t)header->datalen)
+    goto failed;
 
-  if(W->WAVHead.format_tag!=1)
-     Error("Not Microsoft PCM encoded wav file");
-
-  /* Dump some of the info */
-  if(0) {
-    printf("   Filename: %s\n",File);
-    printf("    File is: %s\n",W->WAVHead.channels==1?"mono":"stereo");
-    printf("Sample rate: %ldKHz\n",W->WAVHead.SamplesPerSec);
-    printf("Sample bits: %d\n",W->WAVHead.wBitsPerSample);
-  }
-
-  /* Now check the data block */
-  if(strncmp(W->WAVHead.data,"data",4)!=0)
-     Error("Not at valid wav file ('data' missing or incorrect)");
-
-  /* Now make and read in the data block */
-  if((W->RawData=malloc(W->WAVHead.datalen))==NULL)
-    Error("malloc failed");
-
-  /* Now read all the data */
-  if(fread(W->RawData,1,W->WAVHead.datalen,f)!=W->WAVHead.datalen)
-    Error("fread on the data block failed");
-
-  /* Check if there is cue information to read */
-//  if(ftell(f)!=W->WAVHead.TotLen+8) {
-//    char Header[4];
-//    long Length;
-//    wavcuepoint_t *Cue;
-//    int  t;
-
-    /* First read the header */
-//    fread(Header,sizeof(char),4,f);
-
-//    if(memcmp(Header,"cue ",4)!=0) 
-//      Error("cue section expected");  
-    
-//    fread(&Length,sizeof(long),1,f);
-//    fread(&W->CueCount,sizeof(long),1,f);
-
-    /* Now read the entries */
-//    for(t=0;t<W->CueCount;t++) {
-      
-//      if((Cue=(wavcuepoint_t *)malloc(sizeof(wavcuepoint_t)))==NULL)
-//        Error("malloc failed");
-      
-//      fread(Cue,sizeof(wavcuepoint_t)-sizeof(wavcuepoint_t *),1,f);
-
-      /* String onto end of linked list */
-//      Cue->Next=NULL;
-
-//      if(W->CueEnd!=NULL) 
-//        W->CueEnd->Next=Cue,W->CueEnd=Cue;
-//      else
-//        W->CueEnd=W->CueList=Cue;
-
-//    }
-  
-//  }
-    
-
-  /* Close the input file */
   fclose(f);
-
   return W;
+
+failed:
+  fclose(f);
+  WAV_Free(W);
+  return NULL;
 }
 
+/* Convert in place and transfer ownership of the samples to the caller. */
+void *WAV_TakeData(WAVInfo_t W, long *elements) {
+  void *data = W->RawData;
+  if (!data) return NULL;
 
-/*WAV_GetData*/
-/* Read a .WAV file
- */
-void *WAV_GetData(struct WAVInfo *W,long *Elements) {
-  long   t;
-  void  *Data;
-
-  /* Now convert the raw data into the return array */
-  switch(W->WAVHead.wBitsPerSample) {
-  case 8:
-  {
-    unsigned char *CData;
-
-    if((Data=malloc(W->WAVHead.datalen))==NULL)
-      Error("malloc failed");
-
-    CData=(unsigned char *)Data;
-      
-    for(t=0;t<W->WAVHead.datalen;t++) {
-      CData[t]=((unsigned char *)W->RawData)[t]-128;
-    }
-    *Elements=W->WAVHead.datalen;
-    break;
-
-  } 
-  case 16:
-  {
-    short *SData;
-    short *RawData=(short*)W->RawData;
-
-    if((Data=malloc(W->WAVHead.datalen))==NULL)
-      Error("malloc failed");
-
-    SData=(short *)Data;
-
-    for(t=0;t<W->WAVHead.datalen/sizeof(short);t++) {
-      FixEndianS(&RawData[t]);
-      SData[t]=RawData[t];
-    }
-    *Elements=W->WAVHead.datalen/2;
-    break;
-  
-  }    
-  default:
-    Error("This sample file has an unsupported number of bits");
+  if (W->WAVHead.wBitsPerSample == 8) {
+    unsigned char *samples = data;
+    *elements = W->WAVHead.datalen;
+    for (long i = 0; i < *elements; i++) samples[i] ^= 0x80;
+  } else {
+    short *samples = data;
+    *elements = W->WAVHead.datalen / sizeof(*samples);
+    for (long i = 0; i < *elements; i++) FixEndianS(&samples[i]);
   }
-
-  return Data;
+  W->RawData = NULL;
+  return data;
 }
-
 
 /*WAV_AddCuePoint*/
 /* Add a cue point to the list

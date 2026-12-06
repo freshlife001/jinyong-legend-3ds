@@ -94,7 +94,7 @@ static bool loadSFX(FSOUND_SAMPLE *sample, const char *filename)
 	}
 
 	long sampleCount;
-	u8 *data = WAV_GetData(wave, &sampleCount);
+	u8 *data = WAV_TakeData(wave, &sampleCount);
 	WAV_Free(wave);
 	if (!data) return false;
 	if (sampleCount < channels || sampleCount % channels != 0) {
@@ -102,7 +102,7 @@ static bool loadSFX(FSOUND_SAMPLE *sample, const char *filename)
 		return false;
 	}
 
-	// WAV_GetData counts interleaved samples. Keep one sample per frame.
+	// WAV_TakeData counts interleaved samples. Keep one sample per frame.
 	size_t frames = sampleCount / channels;
 	size_t bytesPerSample = bits / 8;
 	u32 size = frames * bytesPerSample;

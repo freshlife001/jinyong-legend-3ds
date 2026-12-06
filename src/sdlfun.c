@@ -482,6 +482,7 @@ int JY_PlayMIDI(const char *filename)
 		return 0;
 
     StopMIDI();
+    currentfile[0]='\0';
 	
 	currentMusic=Mix_LoadMUS(filename);
 

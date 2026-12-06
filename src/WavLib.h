@@ -18,7 +18,7 @@ typedef struct {
 
 WAVInfo_t  WAV_New          (int Bits,int Channels,int SampleRate);
 WAVInfo_t  WAV_Open         (const char *File);
-void      *WAV_GetData      (WAVInfo_t W,long *Elements);
+void      *WAV_TakeData      (WAVInfo_t W,long *Elements);
 void       WAV_AddCuePoint  (WAVInfo_t W,long Position);
 int        WAV_GetCueCount  (WAVInfo_t W);
 cuepoint_t WAV_CueIterate   (WAVInfo_t W);
