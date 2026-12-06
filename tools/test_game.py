@@ -44,6 +44,13 @@ def encoding_test(work):
             scripts.extend(p.relative_to(source) for p in (source / "newevent").glob("*.lua"))
         else:
             build_clzr.scripts(rom)
+            # The original kdef.idx contains events 0 through 1086.
+            for event in range(1087):
+                path = rom / "script/oldevent" / f"oldevent_{event}.lua"
+                if not path.is_file():
+                    raise ValueError(f"苍龙逐日缺少事件 {event}")
+            if (rom / "script/oldtalk.idx").stat().st_size < 4020 * 4:
+                raise ValueError("苍龙逐日对白索引不完整")
             scripts = ["jyconst.lua", "jymodify.lua", "oldtalk.grp"]
             if (rom / "script/jymain.lua").read_bytes() != (work / "original/script/jymain.lua").read_bytes():
                 raise ValueError("两个版本的共用主脚本打包结果不同")
@@ -120,10 +127,18 @@ def emulator_test(work, expected):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emulator", action="store_true", help="同时运行 Azahar 标题读档测试")
+    parser.add_argument("--events", action="store_true", help="用 Lua 逐事件比对苍龙 kdef 原始指令和分支")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         encoding_test(temp)
+        if args.events:
+            lua = os.getenv("LUA") or shutil.which("lua5.1") or shutil.which("lua")
+            if not lua:
+                parser.error("--events 需要 Lua 解释器，可用 LUA 环境变量指定路径")
+            subprocess.run([lua, str(ROOT / "tests/clzr_events.lua"),
+                            str(build_clzr.MOD / "reference/data"),
+                            str(temp / "clzr/script/oldevent")], check=True)
         if args.emulator:
             base = ROOT / "build/clzr"
             base.mkdir(parents=True, exist_ok=True)

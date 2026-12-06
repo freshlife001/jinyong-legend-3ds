@@ -57,9 +57,10 @@
         instruct_0();   --  0(0)::空语句(清屏)
         instruct_13();   --  13(D):重新显示场景
         instruct_10(9);   --  10(A):加入人物[张无忌]
+        do return; end
+    end    --:Label1
 --end
 
-    end    --:Label1
 
     instruct_1(12,9,0);   --  1(1):[张无忌]说: 你的队伍已满，我就直接去*小村吧。
     instruct_0();   --  0(0)::空语句(清屏)
