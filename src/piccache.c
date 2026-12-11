@@ -85,7 +85,7 @@ int JY_PicInit(char *PalletteFilename)
 // id  0 - PIC_FILE_NUM-1
 int JY_PicLoadFile(const char*idxfilename, const char* grpfilename, int id)
 {
-    int i;
+    struct PicFileCache bank = {0};
     struct CacheNode *tmpcache;
     FILE *fp;
 
@@ -116,58 +116,51 @@ int JY_PicLoadFile(const char*idxfilename, const char* grpfilename, int id)
     }
 
 
-    // 读取idx文件
+    pic_file[id] = bank;
+    int idxlength = FileLength(idxfilename);
+    if (idxlength <= 0 || idxlength % sizeof(int) != 0)
+        goto failed;
+    bank.num = idxlength / sizeof(int);
+    bank.idx = calloc((size_t)bank.num + 1, sizeof(*bank.idx));
+    bank.pcache = calloc(bank.num, sizeof(*bank.pcache));
+    if (!bank.idx || !bank.pcache)
+        goto failed;
 
-	pic_file[id].num =FileLength(idxfilename)/4;    //idx 贴图个数
-    pic_file[id].idx =(int *)malloc((pic_file[id].num+1)*4);
-    if(pic_file[id].idx ==NULL){
-		JY_Error("JY_PicLoadFile: cannot malloc idx memory!\n");
-		return 1;
-    }
-		//读取贴图idx文件
-	if((fp=fopen(idxfilename,"rb"))==NULL){
-        JY_Error("JY_PicLoadFile: idx file not open ---%s",idxfilename);
-		return 1;
-	}
-
-    fread(&pic_file[id].idx[1],4,pic_file[id].num,fp);
+    fp = fopen(idxfilename, "rb");
+    if (!fp)
+        goto failed;
+    size_t count = fread(bank.idx + 1, sizeof(*bank.idx), bank.num, fp);
     fclose(fp);
- 
-    pic_file[id].idx[0]=0;
+    if (count != (size_t)bank.num)
+        goto failed;
 
-    //读取grp文件
-    pic_file[id].filelength=FileLength(grpfilename);
-
-		//读取贴图grp文件
-	if((fp=fopen(grpfilename,"rb"))==NULL){
-        JY_Error("JY_PicLoadFile: grp file not open ---%s",grpfilename);
-		return 1;
-	}
-    if(g_PreLoadPicGrp==1){   //grp文件读入内存
-        pic_file[id].grp =(unsigned char*)malloc(pic_file[id].filelength);
-        if(pic_file[id].grp ==NULL){
-		    JY_Error("JY_PicLoadFile: cannot malloc grp memory!\n");
-		    return 1;
+    bank.filelength = FileLength(grpfilename);
+    bank.fp = fopen(grpfilename, "rb");
+    if (!bank.fp || bank.filelength < 0)
+        goto failed;
+    if (g_PreLoadPicGrp == 1 && bank.filelength > 0) {
+        bank.grp = malloc(bank.filelength);
+        if (bank.grp) {
+            if (fread(bank.grp, 1, bank.filelength, bank.fp) != (size_t)bank.filelength)
+                goto failed;
+            fclose(bank.fp);
+            bank.fp = NULL;
+        } else {
+            JY_Debug("Loading sprites on demand: %s", grpfilename);
         }
-        fread(pic_file[id].grp,1,pic_file[id].filelength,fp);
-        fclose(fp);
-    }
-    else{
-        pic_file[id].fp=fp;
     }
 
-
-    pic_file[id].pcache =(struct CacheNode **)malloc(pic_file[id].num*sizeof(struct CacheNode *));
-    if(pic_file[id].pcache ==NULL){
-		JY_Error("JY_PicLoadFile: cannot malloc pcache memory!\n");
-		return 1;
-    }
-  	
-	for(i=0;i<pic_file[id].num;i++)
-		pic_file[id].pcache[i]=NULL;
-
+    pic_file[id] = bank;
     return 0;
-} 
+
+failed:
+    if (bank.fp) fclose(bank.fp);
+    free(bank.idx);
+    free(bank.pcache);
+    free(bank.grp);
+    JY_Error("Cannot load sprite bank %s / %s", idxfilename, grpfilename);
+    return 1;
+}
 
 // 加载并显示贴图
 // fileid        贴图文件id 
@@ -201,7 +194,10 @@ int JY_LoadPic(int fileid, int picid, int x,int y,int flag,int value)
         
         newcache->id =picid;
 		newcache->fileid =fileid;
-		LoadPic(fileid,picid,newcache);
+		if (LoadPic(fileid,picid,newcache) != 0) {
+            free(newcache);
+            return 1;
+        }
 
         pic_file[fileid].pcache[picid]=newcache;
 
@@ -273,7 +269,7 @@ int LoadPic(int fileid,int picid, struct CacheNode *cache)
 
 	// 处理一些特殊情况，按照修改器中的代码
 	if(id1<0)
-		datalong=0;
+        return 1;
  
 	if(id2>pic_file[fileid].filelength)
 		id2=pic_file[fileid].filelength;
@@ -283,19 +279,24 @@ int LoadPic(int fileid,int picid, struct CacheNode *cache)
  
 	if(datalong>0){
 		//读取贴图grp文件，得到原始数据   
-        if(g_PreLoadPicGrp==1){         //有预读，从内存中读数据
+        if(pic_file[fileid].grp){         //有预读，从内存中读数据
             data=pic_file[fileid].grp+id1;
             p=NULL;
         }
         else{       //没有预读，从文件中读取
-            fseek(pic_file[fileid].fp,id1,SEEK_SET);
+            if (!pic_file[fileid].fp || fseek(pic_file[fileid].fp,id1,SEEK_SET) != 0) return 1;
             data=(unsigned char *)malloc(datalong);
             p=data;
-            fread(data,1,datalong,pic_file[fileid].fp);
+            if (!data || fread(data,1,datalong,pic_file[fileid].fp) != (size_t)datalong) {
+                free(p);
+                return 1;
+            }
         }
 
         fp_SDL=SDL_RWFromMem(data,datalong);
+        if (!fp_SDL) { free(p); return 1; }
         if(IMG_isPNG(fp_SDL)==0){
+            if (datalong < 8) { SDL_FreeRW(fp_SDL); free(p); return 1; }
 			int w,h;
             w =*(short*)data;
             h=*(short*)(data+2);
@@ -308,6 +309,9 @@ int LoadPic(int fileid,int picid, struct CacheNode *cache)
             tmpsurf=IMG_LoadPNG_RW(fp_SDL);
 	        if(tmpsurf==NULL){
 		        JY_Error("LoadPic: cannot create SDL_Surface tmpsurf!\n");
+                SDL_FreeRW(fp_SDL);
+                free(p);
+                return 1;
 	        }
             cache->xoff=tmpsurf->w/2;
             cache->yoff=tmpsurf->h/2;
@@ -321,6 +325,7 @@ int LoadPic(int fileid,int picid, struct CacheNode *cache)
  		}
         SDL_FreeRW(fp_SDL);
         SafeFree(p);
+        if (!cache->s) return 1;
  
 
     }
@@ -434,6 +439,8 @@ SDL_Surface* CreatePicSurface32(unsigned char *data, int w,int h,int datalong)
 	}
 	if(ps1==NULL){
 		JY_Error("CreatePicSurface32: cannot create SDL_Surface ps1!\n");
+        free(data32);
+        return NULL;
 	}
 	ps2=SDL_DisplayFormat(ps1);   // 把32位表面改为当前表面
 	if(ps2==NULL){
@@ -443,6 +450,7 @@ SDL_Surface* CreatePicSurface32(unsigned char *data, int w,int h,int datalong)
 	SDL_FreeSurface(ps1);      
 	SafeFree(data32);
    	
+    if (!ps2) return NULL;
     SDL_SetColorKey(ps2,SDL_SRCCOLORKEY|SDL_RLEACCEL ,ConvertColor(g_MaskColor32));  //透明色
 
     return ps2;

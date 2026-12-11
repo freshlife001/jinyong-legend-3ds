@@ -1131,6 +1131,7 @@ SDL_Surface *RotateSurface(SDL_Surface *src)
 	dest=SDL_CreateRGBSurface(SDL_SWSURFACE,src->h,src->w,src->format->BitsPerPixel,
 		                      src->format->Rmask,src->format->Gmask,src->format->Bmask,src->format->Amask);
 
+	if (!dest) return NULL;
 	if(src->format->BitsPerPixel==8){
 		SDL_SetPalette(dest,SDL_LOGPAL,src->format->palette->colors,0,src->format->palette->ncolors);
 	}
