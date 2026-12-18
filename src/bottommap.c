@@ -39,7 +39,7 @@ static int viewX, viewY;
 static bool followPlayer = true, dragging;
 static touchPosition lastTouch;
 static bool dirty;
-static bool mapVisible = true, confirming, touchHeld;
+static bool mapVisible = false, confirming, touchHeld;
 static const SDL_Rect visibilityButton = {ViewW + 2, 52, 84, 30};
 static const SDL_Rect zoomInButton = {ViewW + 2, 90, 84, 30};
 static const SDL_Rect zoomOutButton = {ViewW + 2, 128, 84, 30};
@@ -145,8 +145,10 @@ bool PollBottomTouch(void)
         return false;
     }
     bool restart = confirming && action == VisibilityAction;
-    if (confirming) confirming = false;
-    else if (action == RestartAction) confirming = true;
+    if (confirming) {
+        confirming = false;
+        if (restart) mapVisible = false;
+    } else if (action == RestartAction) confirming = true;
     else if (action == ZoomInAction || action == ZoomOutAction) {
         enum MapZoom next = zoom + (action == ZoomInAction ? -1 : 1);
 #ifdef JY_CLZR
