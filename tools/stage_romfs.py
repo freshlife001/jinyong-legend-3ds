@@ -11,7 +11,7 @@ def stage(dest):
     files = [root / name for name in (
         "config.lua", "hzmb.dat", "font/simsun.ttf",
         "pic/title.png", "pic/dead.png", "pic/end.png",
-        "script/jyconst.lua", "script/jymain.lua", "script/jymodify.lua", "script/oldtalk.grp",
+        "script/jyconst.lua", "script/jymain.lua", "script/editor.lua", "script/jymodify.lua", "script/oldtalk.grp",
     )]
     save_files = {f"{kind}{slot}.grp" for kind in "rsd" for slot in range(1, 4)}
     for directory, pattern in (("data", "*"), ("sound", "*.wav"),

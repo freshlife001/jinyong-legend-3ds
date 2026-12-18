@@ -5,6 +5,7 @@
 --保存C程序读取的参数和lua程序中需要经常调整的参数。lua的其他参数仍然放在jyconst.lua中
 
 CONFIG={};
+CONFIG.Version="0.6"    -- 两版共用的下屏版本号
 
 CONFIG.Debug=1;         --输出调试和错误信息，=0不输出 =1 输出信息在debug.txt和error.txt到当前目录
 
@@ -27,8 +28,11 @@ CONFIG.FullScreen=0      -- 启动时是否全屏  1 全屏 0 窗口
 CONFIG.EnableSound=1     -- 是否打开声音    1 打开 0 关闭   关闭了在游戏中无法打开
 
 CONFIG.KeyRepeat=0       -- 是否激活键盘重复 0 不激活，只在走路菜单时键盘重复，1激活，包括对话的所有时候键盘均重复
-CONFIG.KeyRepeatDelay =30;   --第一次键盘重复等待ms数
-CONFIG.KeyRePeatInterval=30;  --一秒钟重复次数
+-- 方向键长按连发，首次延迟和后续间隔均为毫秒
+CONFIG.KeyRepeatDelay=30;       -- 走路
+CONFIG.KeyRepeatInterval=30;
+CONFIG.MenuRepeatDelay=400;     -- 菜单和战斗选格
+CONFIG.MenuRepeatInterval=160;
 
 CONFIG.XScale = 18    -- 贴图宽度的一半
 CONFIG.YScale = 9     -- 贴图高度的一半

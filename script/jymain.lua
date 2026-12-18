@@ -12,10 +12,12 @@
 --为加快速度，显示主地图/场景地图/战斗地图部分用C API实现。
 
 --导入其他模块。之所以做成函数是为了避免编译查错时编译器会寻找这些模块。
+local openEditor
 function IncludeFile()              --导入其他模块
     --dofile("config.lua");       --此文件在C函数中预先加载。这里就不加载了
     dofile(CONFIG.ScriptPath .. "jyconst.lua");
     dofile(CONFIG.ScriptPath .. "jymodify.lua");
+    if lib.EditorPanel then openEditor=dofile(CONFIG.ScriptPath .. "editor.lua") end
 end
 
 
@@ -172,6 +174,26 @@ local function showSavedSlots(menu)
     return count
 end
 
+local function enableWalkRepeat()
+    lib.EnableKeyRepeat(CONFIG.KeyRepeatDelay, CONFIG.KeyRepeatInterval);
+end
+
+-- 只在行走或选择战斗指令时开放修改器，避免在剧情或结算中修改数据。
+local EDITOR_KEY=-2
+local function controlKey(allowEditor)
+    local key=lib.GetKey(allowEditor and openEditor~=nil)
+    if key==EDITOR_KEY then openEditor() end
+    return key
+end
+
+-- 仅在等待选择时减慢连发，执行菜单回调前恢复走路设置。
+local function waitMenuKey(allowEditor)
+    lib.EnableKeyRepeat(CONFIG.MenuRepeatDelay, CONFIG.MenuRepeatInterval);
+    local key = WaitKey(allowEditor);
+    enableWalkRepeat();
+    return key;
+end
+
 function JY_Main_sub()        --真正的游戏主程序入口
     IncludeFile();         --导入其他模块
     SetGlobalConst();    --设置全程变量CC, 程序使用的常量
@@ -195,7 +217,7 @@ function JY_Main_sub()        --真正的游戏主程序入口
 
 	math.randomseed(os.time());          --初始化随机数发生器
 
-	lib.EnableKeyRepeat(CONFIG.KeyRepeatDelay,CONFIG.KeyRePeatInterval);   --设置键盘重复率
+    enableWalkRepeat();
 
     JY.Status=GAME_START;
 
@@ -422,7 +444,7 @@ end
 function Game_MMap()      --主地图
 
     local direct = -1;
-    local keypress = lib.GetKey();
+    local keypress = controlKey(true);
     if keypress ~= -1 then
 	    JY.MyTick=0;
 		if keypress==VK_ESCAPE then
@@ -822,8 +844,7 @@ function ShowPersonStatus(teamid)---显示队友状态
         ShowPersonStatus_sub(id,page);
 
         ShowScreen();
-	    local keypress=WaitKey();
-        lib.Delay(100);
+	    local keypress=waitMenuKey();
         if keypress==VK_ESCAPE then
             break;
         elseif keypress==VK_UP then
@@ -1303,8 +1324,7 @@ function SelectThing(thing,thingnum)    --显示物品菜单
         end
 
         ShowScreen();
-	    local keypress=WaitKey();
-        lib.Delay(100);
+	    local keypress=waitMenuKey();
         if keypress==VK_ESCAPE then
             cur_thing=-1;
             break;
@@ -1425,7 +1445,7 @@ function Game_SMap()         --场景处理主函数
     end
 
     local x,y;
-    local keypress = lib.GetKey();
+    local keypress = controlKey(true);
     local direct=-1;
     if keypress ~= -1 then
 		JY.MyTick=0;
@@ -1950,10 +1970,10 @@ function GetRGB(color)      --分离颜色的RGB分量
 end
 
 --等待键盘输入
-function WaitKey()       --等待键盘输入
+function WaitKey(allowEditor)       --等待键盘输入
     local keyPress=-1;
     while true do
-		keyPress=lib.GetKey();
+		keyPress=controlKey(allowEditor);
 		if keyPress ~=-1 then
 	         break;
 	    end
@@ -2162,7 +2182,7 @@ end
 --         >0 选中的菜单项(1表示第一项)
 --         <0 选中的菜单项，调用函数要求退出父菜单，这个用于退出多层菜单
 
-function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,selectColor)     --通用菜单函数
+function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,selectColor,allowEditor)     --通用菜单函数
     local w=0;
     local h=0;   --边框的宽高
     local i=0;
@@ -2240,8 +2260,8 @@ function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,se
 
 	    end
 	    ShowScreen();
-		keyPress=WaitKey();
-		lib.Delay(100);
+		keyPress=waitMenuKey(allowEditor);
+        if keyPress==EDITOR_KEY then break end
 		if keyPress==VK_ESCAPE then                  --Esc 退出
 		    if isEsc==1 then
 		        break;
@@ -2365,8 +2385,7 @@ function ShowMenu2(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,s
 			           y1+CC.MenuBorderPixel,newMenu[i][1],drawColor,size);
 	    end
 	    ShowScreen();
-		keyPress=WaitKey();
-		lib.Delay(100);
+		keyPress=waitMenuKey();
 
 		if keyPress==VK_ESCAPE then                  --Esc 退出
 		    if isEsc==1 then
@@ -2988,7 +3007,7 @@ function TalkEx(s,headid,flag)          --复杂版本对话
     end
 
     if CONFIG.KeyRepeat==0 then
-	     lib.EnableKeyRepeat(CONFIG.KeyRepeatDelay,CONFIG.KeyRepeatInterval);
+        enableWalkRepeat();
 	end
 
 	Cls();
@@ -4209,6 +4228,29 @@ function WarLoad(warid)              --加载战斗数据
     LoadData(WAR.Data,CC.WarData_S,data);
 end
 
+-- 取消只影响我方。敌人行动时也接收按键，等我方行动时交还控制。
+local function pollAutoCancel()
+    if WAR.AutoFight==1 then
+        local key=lib.GetKey();
+        if key==VK_ESCAPE or key==VK_RETURN or key==VK_SPACE then
+            WAR.AutoFight=0;
+        end
+    end
+    return WAR.AutoFight==0 and WAR.Person[WAR.CurID]["我方"];
+end
+
+-- 动画等待期间也读取短按。出招后必须完成结算，只有行动前的等待可以中断。
+local function warDelay(ms,interruptible)
+    while WAR.AutoFight==1 do
+        if pollAutoCancel() and interruptible then return true end
+        if ms<=0 then break end
+        local step=math.min(ms,16);
+        lib.Delay(step);
+        ms=ms-step;
+    end
+    if ms>0 then lib.Delay(ms) end
+end
+
 --战斗主函数
 --warid  战斗编号
 --isexp  输后是否有经验 0 没经验，1 有经验
@@ -4269,14 +4311,6 @@ function WarMain(warid,isexp)           --战斗主函数
         while p<WAR.PersonNum do       --每回合战斗循环，每个人轮流战斗
             collectgarbage("step",0);
 		    WAR.Effect=0;
-            if WAR.AutoFight==1 then                 --我方自动战斗时读取键盘，看是否取消
-                local keypress=lib.GetKey();
-                if keypress==VK_SPACE or keypress==VK_RETURN then
-                    WAR.AutoFight=0;
-                end
-            end
-
-
             if WAR.Person[p]["死亡"]==false then
 
                 WAR.CurID=p;
@@ -4291,16 +4325,17 @@ function WarMain(warid,isexp)           --战斗主函数
 --                    ShowScreen();
                 end
 
+                local ally=WAR.Person[p]["我方"];
                 local r;
-                if WAR.Person[p]["我方"]==true then
-                    if WAR.AutoFight==0 then
-                        r=War_Manual();                  --手动战斗
-                    else
-                        r=War_Auto();                  --自动战斗
+                repeat
+                    if ally and WAR.AutoFight==0 then
+                        r=War_Manual();
                     end
-                else
-                    r=War_Auto();                  --自动战斗
-                end
+                    if not ally or WAR.AutoFight==1 then
+                        -- 未出手就取消自动时返回 nil，同一角色重新选择指令。
+                        r=War_Auto();
+                    end
+                until r~=nil
 
                 warStatus=War_isEnd();        --战斗是否结束？   0继续，1赢，2输
 
@@ -4327,6 +4362,7 @@ function WarMain(warid,isexp)           --战斗主函数
     local r;
 
 	WAR.ShowHead=0;
+    WAR.AutoFight=0;
 
 	if warStatus==1 then
         DrawStrBoxWaitKey("战斗胜利",C_WHITE,CC.DefaultFont);
@@ -4860,6 +4896,9 @@ function WarDrawMap(flag,v1,v2,v3)
 	if WAR.ShowHead==1 then
         WarShowHead();
 	end
+    if WAR.AutoFight==1 then
+        DrawString(8,CC.ScreenH-22,"B 取消自动",C_WHITE,16);
+    end
 end
 
 
@@ -4925,7 +4964,7 @@ function War_Manual()        --手动战斗
 	while true do
 	    WAR.ShowHead=1;          --显示头像
 	    r=War_Manual_Sub();  --手动战斗菜单
-        if math.abs(r)~=1 then        --移动完毕后，重新生成菜单
+        if r~=0 and math.abs(r)~=1 then  --移动或修改属性后重新生成菜单
 		    break;
 		end
 	end
@@ -4971,7 +5010,7 @@ function War_Manual_Sub()                --手动战斗菜单
 
     lib.GetKey();
     Cls();
-    return ShowMenu(menu,10,0,CC.MainMenuX,CC.MainMenuY,0,0,1,0,CC.DefaultFont,C_ORANGE,C_WHITE);
+    return ShowMenu(menu,10,0,CC.MainMenuX,CC.MainMenuY,0,0,1,0,CC.DefaultFont,C_ORANGE,C_WHITE,true);
 
 end
 
@@ -5099,6 +5138,8 @@ function War_CalMoveStep(id,stepmax,flag)                   --计算可移动步
 	steparray[0].x[1]=x;
 	steparray[0].y[1]=y;
 	for i=0,stepmax-1 do       --根据第0步的坐标找出第1步，然后继续找
+        -- 大范围寻路可能跨过一次短按，计算期间也接收取消。
+        if WAR.AutoFight==1 and i%8==0 then pollAutoCancel() end
 	    War_FindNextStep(steparray,i,flag);
 		if steparray[i+1].num==0 then
 		    break;
@@ -5188,7 +5229,7 @@ function War_SelectMove()              ---选择移动位置
         WarDrawMap(1,x,y);
 
         ShowScreen();
-        local key=WaitKey();
+        local key=waitMenuKey();
         if key==VK_UP then
             y2=y-1;
         elseif key==VK_DOWN then
@@ -5212,10 +5253,9 @@ function War_SelectMove()              ---选择移动位置
 end
 
 
-function War_MovePerson(x,y)            --移动人物到位置x,y
+function War_MovePerson(x,y,automatic)            --移动人物到位置x,y
 
     local movenum=GetWarMap(x,y,3);
-    WAR.Person[WAR.CurID]["移动步数"]=WAR.Person[WAR.CurID]["移动步数"]-movenum;    --可移动步数减小
 
     local movetable={};  --   记录每步移动
     for i=movenum,1,-1 do    --从目的位置反着找到初始位置，作为移动的次序
@@ -5238,6 +5278,9 @@ function War_MovePerson(x,y)            --移动人物到位置x,y
     end
 
     for i=1,movenum do
+        if automatic and pollAutoCancel() then break end
+        -- 取消时停在已走到的格子，只扣实际走过的步数。
+        WAR.Person[WAR.CurID]["移动步数"]=WAR.Person[WAR.CurID]["移动步数"]-1;
         local t1=lib.GetTime();
 
 		SetWarMap(WAR.Person[WAR.CurID]["坐标X"],WAR.Person[WAR.CurID]["坐标Y"],2,-1);
@@ -5254,11 +5297,9 @@ function War_MovePerson(x,y)            --移动人物到位置x,y
 		WarDrawMap(0);
 		ShowScreen();
         local t2=lib.GetTime();
-		if i<movenum then
-			if (t2-t1)< 2*CC.Frame then
-				lib.Delay(2*CC.Frame-(t2-t1));
-			end
-		end
+        if i<movenum then
+            warDelay(2*CC.Frame-(t2-t1),true);
+        end
     end
 
 end
@@ -5371,7 +5412,7 @@ for k=1,fightnum  do         --如果左右互搏，则攻击两次
         level=math.modf(JY.Person[pid]["武功等级" .. wugongnum]/100)+1;
         DrawStrBox(-1,-1,string.format("%s 升为 %d 级",JY.Wugong[wugong]["名称"],level),C_ORANGE,CC.DefaultFont)
         ShowScreen();
-        lib.Delay(500);
+        warDelay(500);
         Cls();
         ShowScreen();
     end
@@ -5424,7 +5465,7 @@ function War_FightSelectType1(wugong,level,x,y)            --选择线攻击
         ShowScreen();
 
         while true do           --选择方向
-            local key=WaitKey();
+            local key=waitMenuKey();
             if key==VK_UP then
                 direct=0;
             elseif key==VK_DOWN then
@@ -5685,9 +5726,7 @@ function War_ShowFight(pid,wugong,wugongtype,level,x,y,eft)              --显�
         lib.SetClip(0,0,0,0);
 
 		local tend=lib.GetTime();
-    	if tend-tstart<1*CC.Frame then
-            lib.Delay(1*CC.Frame-(tend-tstart));
-	    end
+        warDelay(CC.Frame-(tend-tstart));
 
     end
 
@@ -5698,11 +5737,11 @@ function War_ShowFight(pid,wugong,wugongtype,level,x,y,eft)              --显�
     WarDrawMap(0);
 
     ShowScreen();
-    lib.Delay(200);
+    warDelay(200);
 
     WarDrawMap(2);          --全黑显示命中人物
     ShowScreen();
-    lib.Delay(200);
+    warDelay(200);
 
     WarDrawMap(0);
     ShowScreen();
@@ -5769,9 +5808,7 @@ if HitXYNum>0 then
 		lib.SetClip(0,0,0,0);
 
         local tend=lib.GetTime();
-		if (tend-tstart)<CC.Frame then
-	        lib.Delay(CC.Frame-(tend-tstart));
-		end
+        warDelay(CC.Frame-(tend-tstart));
     end
 end
 
@@ -6168,9 +6205,6 @@ end
 
 function War_AutoMenu()           --设置自动战斗
     WAR.AutoFight=1;
-	WAR.ShowHead=0;
-	Cls();
-    War_Auto();
     return 1;
 end
 
@@ -6184,7 +6218,7 @@ function War_Auto()             --自动战斗主函数
 	WAR.ShowHead=1;
 	WarDrawMap(0);
 	ShowScreen();
-	lib.Delay(CC.WarAutoDelay);
+	if warDelay(CC.WarAutoDelay,true) then return nil end
 	WAR.ShowHead=0;
 
     if CC.AutoWarShowHead==1 then
@@ -6192,27 +6226,20 @@ function War_Auto()             --自动战斗主函数
 	end
 
     local autotype=War_Think();         --思考如何战斗
+    if pollAutoCancel() then return nil end
 
-    if autotype==0 then  --休息
-        War_AutoEscape();  --先跑开
+    if autotype==1 then
+        return War_AutoFight();
+    end
+
+    War_AutoEscape();
+    if pollAutoCancel() then return nil end
+    if autotype==0 then
         War_RestMenu();
-    elseif autotype==1 then
-        War_AutoFight();      --自动战斗
-    elseif autotype==2 then    --吃药加生命
-        War_AutoEscape();
-        War_AutoEatDrug(2);
-    elseif autotype==3 then    --吃药加内力
-        War_AutoEscape();
-         War_AutoEatDrug(3);
-    elseif autotype==4 then    --吃药加体力
-        War_AutoEscape();
-        War_AutoEatDrug(4);
-    elseif autotype==5 then    --自己医疗
-        War_AutoEscape();
+    elseif autotype==5 then
         War_AutoDoctor();
-    elseif autotype==6 then    --吃药解毒
-        War_AutoEscape();
-        War_AutoEatDrug(6);
+    else
+        War_AutoEatDrug(autotype);
     end
 
     return 0;
@@ -6394,18 +6421,19 @@ function War_AutoFight()             ---执行自动战斗
 
 	local wugongnum=War_AutoSelectWugong();    --选择武功
 
-	if wugongnum <=0 then --没有选择到武功，休息
+    local inRange=false;
+    if wugongnum<=0 then
         War_AutoEscape();
+    else
+        inRange=War_AutoMove(wugongnum)==1;
+    end
+    if pollAutoCancel() then return nil end
+    if inRange then
+        War_AutoExecuteFight(wugongnum);
+    else
         War_RestMenu();
-		return
-	end
-
-	local r=War_AutoMove(wugongnum);         -- 往敌人方向移动
-	if r==1 then   --如果在攻击范围
-		War_AutoExecuteFight(wugongnum);     --攻击
-	else
-   	    War_RestMenu();           --休息
-	end
+    end
+    return 0;
 end
 
 
@@ -6590,7 +6618,7 @@ function War_AutoMove(wugongnum)              --自动往敌人方向移动
 
     if maxenemy>0 then
 	    War_CalMoveStep(WAR.CurID,WAR.Person[WAR.CurID]["移动步数"],0);   --重新计算移动步数
-        War_MovePerson(x,y);    --移动到相应的位置
+        War_MovePerson(x,y,true);    --移动到相应的位置
 		return 1;
 	else   --任何移动都直接攻击不到敌人，寻找一条可以移动到攻击到敌人位置的路线
 		x,y=War_GetCanFightEnemyXY(scope);       --计算可以攻击到敌人的最近位置
@@ -6641,7 +6669,7 @@ function War_AutoMove(wugongnum)              --自动往敌人方向移动
                     y=y+1;
                 end
             end
-            War_MovePerson(x,y);    --移动到相应的位置
+            War_MovePerson(x,y,true);    --移动到相应的位置
         end
     end
 
@@ -6882,7 +6910,7 @@ function War_AutoEscape()                --逃跑
     end
 
     if maxDest>0 then
-        War_MovePerson(x,y);    --移动到相应的位置
+        War_MovePerson(x,y,true);    --移动到相应的位置
     end
 
 end
@@ -7013,7 +7041,7 @@ function War_AutoEatDrug(flag)          ---吃药加参数
         end
     end
 
-    lib.Delay(500);
+    warDelay(500);
 end
 
 

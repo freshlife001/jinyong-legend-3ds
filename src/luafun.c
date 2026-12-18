@@ -100,9 +100,13 @@ int HAPI_LoadPicture(lua_State *pL)
 int HAPI_GetKey(lua_State *pL)
 {
 	int keyPress;
+#ifdef __3DS__
+    EnableBottomEditor(lua_toboolean(pL,1));
+#endif
     keyPress=JY_GetKey();    
 	#ifdef __3DS__
     if (restartRequested) return luaL_error(pL, "Game restart requested");
+    if (TakeEditorRequest()) keyPress=-2;
 #endif
     lua_pushnumber(pL,keyPress);
 	return 1;

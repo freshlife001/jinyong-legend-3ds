@@ -81,6 +81,9 @@ const struct luaL_reg jylib [] = {
       {"LogCrash", LogLuaCrash},
 
       {"GetKey", HAPI_GetKey},
+#ifdef __3DS__
+      {"EditorPanel", HAPI_EditorPanel},
+#endif
       {"EnableKeyRepeat", HAPI_EnableKeyRepeat},
 
       {"Delay", HAPI_Delay},
@@ -296,6 +299,11 @@ int Lua_Config(lua_State *pL,const char *filename)
 	result=lua_pcall(pL, 0, LUA_MULTRET, 0);
 
     lua_getglobal(pL,"CONFIG");            //读取config定义的值
+#ifdef __3DS__
+    lua_getfield(pL, -1, "Version");
+    SetBottomVersion(lua_tostring(pL, -1));
+    lua_pop(pL, 1);
+#endif
 	g_Rotate=getfield(pL,"Rotate");
 	g_ScreenW=getfield(pL,"Width");
 	g_ScreenH= getfield(pL, "Height");

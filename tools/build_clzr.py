@@ -25,8 +25,9 @@ def scripts(rom):
     source = MOD / "script"
     out = rom / "script"
     (out / "oldevent").mkdir(parents=True)
-    main = (ROOT / "script/jymain.lua").read_bytes().decode("utf-8")
-    (out / "jymain.lua").write_bytes(main.encode("gbk"))
+    for name in ("jymain.lua", "editor.lua"):
+        script = (ROOT / "script" / name).read_bytes().decode("utf-8")
+        (out / name).write_bytes(script.encode("gbk"))
     for file in [source / "jyconst.lua", source / "jymodify.lua", *sorted(source.glob("oldevent/*.lua"))]:
         (out / file.relative_to(source)).write_bytes(file.read_text(encoding="utf8").encode("gbk"))
     dialogue = (source / "oldtalk.grp").read_text(encoding="utf8").encode("gbk")
