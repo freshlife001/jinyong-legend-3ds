@@ -1,4 +1,5 @@
 #include "jymain.h"
+#include <string.h>
 
 #ifdef __3DS__
 extern const unsigned char bottom_background_png[];
@@ -38,7 +39,9 @@ static int boatX = -1, boatY = -1;
 static int viewX, viewY;
 static bool followPlayer = true, dragging;
 static touchPosition lastTouch;
-static bool dirty;
+enum { RedrawAll = 1, PlayerMoved = 2, BoatMoved = 4, ViewMoved = 8 };
+static unsigned dirty;
+static bool centerView = true;
 static bool mapVisible = false, confirming, touchHeld;
 static const SDL_Rect visibilityButton = {ViewW + 2, 52, 84, 30};
 static const SDL_Rect zoomInButton = {ViewW + 2, 90, 84, 30};
@@ -58,7 +61,7 @@ void EnableBottomEditor(bool enabled)
         editorRequested = false;
         if (pressed == EditorAction) pressed = NoAction;
     }
-    dirty = true;
+    dirty = RedrawAll;
     DrawBottomMap(false);
 }
 
@@ -124,7 +127,7 @@ bool PollBottomTouch(void)
                 // Keep half-pixel offsets so short drags accumulate at 2/3 scale.
                 viewX += dx * step;
                 viewY += dy * step;
-                dirty = true;
+                dirty |= ViewMoved;
                 DrawBottomMap(false);
             }
         } else if (hit != pressed) {
@@ -163,10 +166,11 @@ bool PollBottomTouch(void)
         }
 #endif
         zoom = next;
+        centerView = true;
         followPlayer = true;
     }
     else mapVisible = !mapVisible;
-    dirty = true;
+    dirty = RedrawAll;
     DrawBottomMap(false);
     return restart;
 }
@@ -195,7 +199,7 @@ void SetBottomVersion(const char *version)
 {
     if (version && *version) snprintf(versionLabel, sizeof(versionLabel), "v%s", version);
     else versionLabel[0] = '\0';
-    dirty = true;
+    dirty = RedrawAll;
 }
 
 static void DrawBottomBackground(void)
@@ -258,7 +262,7 @@ void InitBottomMap(void)
         }
     }
 #endif
-    dirty = true;
+    dirty = RedrawAll;
     gfxSetScreenFormat(GFX_BOTTOM, GSP_RGB565_OES);
 }
 
@@ -275,14 +279,24 @@ void FreeBottomMap(void)
 
 void SetMapPosition(int x, int y, int bx, int by)
 {
-    if (playerX == x && playerY == y && boatX == bx && boatY == by) return;
-    if ((playerX != x || playerY != y) && (!dragging || x < 0 || y < 0))
-        followPlayer = true;
-    playerX = x;
-    playerY = y;
-    boatX = bx;
-    boatY = by;
-    if (mapVisible && !confirming) dirty = true;
+    unsigned changed = 0;
+    if (playerX != x || playerY != y) {
+        bool wasLocated = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
+        bool located = x >= 0 && x < 480 && y >= 0 && y < 480;
+        if (!dragging || !located) {
+            if (!followPlayer || !wasLocated) centerView = true;
+            followPlayer = true;
+        }
+        playerX = x;
+        playerY = y;
+        changed |= located && wasLocated ? PlayerMoved : RedrawAll;
+    }
+    if (boatX != bx || boatY != by) {
+        boatX = bx;
+        boatY = by;
+        changed |= BoatMoved;
+    }
+    if (mapVisible && !confirming) dirty |= changed;
 }
 
 typedef struct { int x, y; } MapPoint;
@@ -333,81 +347,191 @@ static void DrawBoatMarker(MapPoint pos)
     }
 }
 
-static void DrawCoordinates(int left, int width, const char *text, SDL_Color color)
+static void DrawCoordinates(SDL_Rect border, const char *text, SDL_Color color)
 {
-    SDL_Rect border = {left, 222, width, 13};
-    SDL_Rect plate = {left+1, 223, width-2, 11};
+    SDL_Rect plate = {border.x+1, border.y+1, border.w-2, border.h-2};
     SDL_FillRect(frame, &border, 0xb44a);
     SDL_FillRect(frame, &plate, 0xd58f);
     Caption(border, text, 10, color);
 }
 
-static void PresentBottom(void);
+// 更新区域最多包括新旧人物、船和两块坐标栏。交换缓冲区时还要补上前一帧的变化。
+typedef struct {
+    SDL_Rect rects[12];
+    int count;
+} Damage;
+static const SDL_Rect wholeScreen = {0, 0, ScreenW, ScreenH};
+static const SDL_Rect playerLabel = {15, 222, 58, 13};
+static const SDL_Rect boatLabel = {147, 222, 70, 13};
 
-void DrawBottomMap(bool force)
+static void AddRect(Damage *changes, SDL_Rect r)
 {
-    if (!frame || (!force && !dirty)) return;
-    if (editing) {
-        PresentBottom();
+    if (!r.w || !r.h) return;
+    for (int i = 0; i < changes->count; ++i) {
+        SDL_Rect *old = &changes->rects[i];
+        if (r.x >= old->x+old->w || old->x >= r.x+r.w ||
+            r.y >= old->y+old->h || old->y >= r.y+r.h) continue;
+        // 合并相邻帧中重叠的标记，减少 3DS 缓存刷新调用。
+        int x = r.x < old->x ? r.x : old->x;
+        int y = r.y < old->y ? r.y : old->y;
+        int right = r.x+r.w > old->x+old->w ? r.x+r.w : old->x+old->w;
+        int bottom = r.y+r.h > old->y+old->h ? r.y+r.h : old->y+old->h;
+        *old = (SDL_Rect){x, y, right-x, bottom-y};
         return;
     }
-    DrawBottomBackground();
-    bool located = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
-    bool show = mapVisible && !confirming;
-    bool hasBoat = boatX >= 0 && boatX < 480 && boatY >= 0 && boatY < 480;
-    MapPoint player = MapSource(playerX, playerY);
-    SDL_Rect crop = {MapLeft, MapTop, MapWidth, MapHeight};
-    if (show && detail && zoom != Overview) {
-        int step = ViewStep();
-        crop.w = mapWindow.w * step / 2;
-        crop.h = mapWindow.h * step / 2;
-        if (followPlayer) {
-            viewX = 2 * (located ? player.x : detail->w / 2) - crop.w;
-            viewY = 2 * (located ? player.y : detail->h / 2) - crop.h;
-        }
-        viewX = limitX(viewX, 0, 2 * (detail->w - crop.w));
-        viewY = limitX(viewY, 0, 2 * (detail->h - crop.h));
-        crop.x = viewX / 2;
-        crop.y = viewY / 2;
-        SDL_Rect dest = mapWindow;
-        if (step == 2) SDL_BlitSurface(detail, &crop, frame, &dest);
+    if (changes->count == sizeof(changes->rects)/sizeof(changes->rects[0])) {
+        changes->rects[0] = wholeScreen;
+        changes->count = 1;
+        return;
+    }
+    changes->rects[changes->count++] = r;
+}
+
+// 只保留标记覆盖的像素。人物在船上层，先擦人物再擦船，按相反顺序绘制。
+typedef struct {
+    SDL_Rect rect;
+    u16 pixels[10][13];
+} Marker;
+static Marker heroMarker, boatMarker;
+
+static u16 *FrameRow(int y)
+{
+    return (u16 *)((u8 *)frame->pixels + y * frame->pitch);
+}
+
+static void EraseMarker(Marker *marker, Damage *changes)
+{
+    SDL_Rect r = marker->rect;
+    for (int i = 0; i < r.h; ++i)
+        memcpy(FrameRow(r.y+i)+r.x, marker->pixels[i], r.w*sizeof(u16));
+    AddRect(changes, r);
+    marker->rect = (SDL_Rect){0};
+}
+
+static void SaveUnder(Marker *marker, MapPoint pos, int w, int h, Damage *changes)
+{
+    int x = pos.x - w/2, y = pos.y - h/2;
+    int left = limitX(x, mapWindow.x, mapWindow.x+mapWindow.w);
+    int top = limitX(y, mapWindow.y, mapWindow.y+mapWindow.h);
+    int right = limitX(x+w, left, mapWindow.x+mapWindow.w);
+    int bottom = limitX(y+h, top, mapWindow.y+mapWindow.h);
+    marker->rect = (SDL_Rect){left, top, right-left, bottom-top};
+    for (int i = top; i < bottom; ++i)
+        memcpy(marker->pixels[i-top], FrameRow(i)+left, (right-left)*sizeof(u16));
+    AddRect(changes, marker->rect);
+}
+
+static void RestoreBackground(SDL_Rect r)
+{
+    SDL_Rect dst = r;
+    if (background) SDL_BlitSurface(background, &r, frame, &dst);
+    else SDL_FillRect(frame, &dst, 0xd5ae);
+}
+
+static SDL_Rect MapCrop(MapPoint player, bool located)
+{
+    if (!detail || zoom == Overview)
+        return (SDL_Rect){MapLeft, MapTop, MapWidth, MapHeight};
+
+    int step = ViewStep();
+    SDL_Rect crop = {0, 0, mapWindow.w*step/2, mapWindow.h*step/2};
+    // 放大后保留当前视野，接近边缘（距边界 18 像素）才重新居中。
+    int dx = player.x - viewX/2, dy = player.y - viewY/2;
+    int margin = 18*step/2;
+    if (followPlayer) {
+        if (centerView || !located || dx < margin || dx >= crop.w-margin)
+            viewX = 2 * (located ? player.x : detail->w/2) - crop.w;
+        if (centerView || !located || dy < margin || dy >= crop.h-margin)
+            viewY = 2 * (located ? player.y : detail->h/2) - crop.h;
+        centerView = false;
+    }
+    viewX = limitX(viewX, 0, 2 * (detail->w - crop.w));
+    viewY = limitX(viewY, 0, 2 * (detail->h - crop.h));
+    crop.x = viewX / 2;
+    crop.y = viewY / 2;
+    return crop;
+}
+
+static void DrawMapLayer(SDL_Rect crop)
+{
+    SDL_Rect dest = mapWindow;
+    if (detail && zoom != Overview) {
+        if (ViewStep() == 2) SDL_BlitSurface(detail, &crop, frame, &dest);
         else if (SDL_SoftStretch(detail, &crop, scaledMap, NULL) == 0)
             SDL_BlitSurface(scaledMap, NULL, frame, &dest);
-    } else if (show && overview) {
-        SDL_Rect dest = mapWindow;
+    } else if (overview) {
         SDL_BlitSurface(overview, NULL, frame, &dest);
     }
-    if (show && located) {
-        MapPoint hero, boat;
-        bool heroVisible = ProjectMarker(player, crop, &hero);
-        int radius = 4;
-        SDL_SetClipRect(frame, &mapWindow);
-        if (hasBoat && ProjectMarker(MapSource(boatX, boatY), crop, &boat)) {
-            // Keep both positions exact, including when the player is aboard.
-            if (heroVisible && abs(hero.x - boat.x) < 11 && abs(hero.y - boat.y) < 10)
-                radius = 2;
-            DrawBoatMarker(boat);
-        }
-        if (heroVisible) {
-            for (int dy = -radius; dy <= radius; ++dy) {
-                for (int dx = -radius; dx <= radius; ++dx) {
-                    int distance = dx * dx + dy * dy;
-                    if (distance <= radius * radius) {
-                        SDL_Rect pixel = {hero.x + dx, hero.y + dy, 1, 1};
-                        SDL_FillRect(frame, &pixel, distance <= (radius-1)*(radius-1) ? 0xa9a4 : 0xff59);
-                    }
+}
+
+static void UpdateMap(Damage *changes, bool full)
+{
+    static SDL_Rect lastCrop;
+    bool located = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
+    bool hasBoat = boatX >= 0 && boatX < 480 && boatY >= 0 && boatY < 480;
+    MapPoint player = MapSource(playerX, playerY);
+    SDL_Rect crop = MapCrop(player, located);
+    bool redrawMap = full || crop.x != lastCrop.x || crop.y != lastCrop.y ||
+                     crop.w != lastCrop.w || crop.h != lastCrop.h;
+    bool redrawBoat = redrawMap || (dirty & BoatMoved);
+    if (redrawMap) {
+        if (!full) RestoreBackground(mapWindow);
+        DrawMapLayer(crop);
+        AddRect(changes, mapWindow);
+        lastCrop = crop;
+        heroMarker.rect = boatMarker.rect = (SDL_Rect){0};
+    }
+    if (!located) return;
+
+    MapPoint hero, boat;
+    bool heroVisible = ProjectMarker(player, crop, &hero);
+    bool boatVisible = hasBoat && ProjectMarker(MapSource(boatX, boatY), crop, &boat);
+    static MapPoint lastHero;
+    bool redrawHero = redrawBoat || (heroVisible != (heroMarker.rect.w != 0)) ||
+        (heroVisible && (hero.x != lastHero.x || hero.y != lastHero.y));
+    if (!redrawMap) {
+        if (redrawHero) EraseMarker(&heroMarker, changes);
+        if (redrawBoat) EraseMarker(&boatMarker, changes);
+    }
+    SDL_SetClipRect(frame, &mapWindow);
+    if (redrawBoat && boatVisible) {
+        SaveUnder(&boatMarker, boat, 13, 10, changes);
+        DrawBoatMarker(boat);
+    }
+    if (redrawHero && heroVisible) {
+        lastHero = hero;
+        int radius = boatVisible && abs(hero.x-boat.x)<11 && abs(hero.y-boat.y)<10 ? 2 : 4;
+        SaveUnder(&heroMarker, hero, 2*radius+1, 2*radius+1, changes);
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                int distance = dx * dx + dy * dy;
+                if (distance <= radius * radius) {
+                    SDL_Rect pixel = {hero.x + dx, hero.y + dy, 1, 1};
+                    SDL_FillRect(frame, &pixel, distance <= (radius-1)*(radius-1) ? 0xa9a4 : 0xff59);
                 }
             }
         }
-        SDL_SetClipRect(frame, NULL);
-        char coords[24];
+    }
+    SDL_SetClipRect(frame, NULL);
+    char coords[24];
+    if (full || (dirty & PlayerMoved)) {
         snprintf(coords, sizeof(coords), "%d, %d", playerX, playerY);
-        DrawCoordinates(15, 58, coords, ink);
+        DrawCoordinates(playerLabel, coords, ink);
+        AddRect(changes, playerLabel);
+    }
+    if (full || (dirty & BoatMoved)) {
         if (hasBoat) {
             snprintf(coords, sizeof(coords), "船 %d, %d", boatX, boatY);
-            DrawCoordinates(147, 70, coords, (SDL_Color){8, 55, 100, 0});
+            DrawCoordinates(boatLabel, coords, (SDL_Color){8, 55, 100, 0});
+        } else if (!full) {
+            RestoreBackground(boatLabel);
         }
+        AddRect(changes, boatLabel);
     }
+}
+
+static void DrawMapControls(void)
+{
     DrawButton(visibilityButton, confirming ? Cinnabar : Jade,
                confirming ? "确认重启" : (mapVisible ? "关闭地图" : "打开地图"));
     DrawButton(restartButton, confirming ? Jade : Cinnabar, confirming ? "取消" : "重启游戏");
@@ -422,21 +546,68 @@ void DrawBottomMap(bool force)
         Caption((SDL_Rect){16, 88, 201, 32}, "确定要重启游戏吗？", 15, ink);
         Caption((SDL_Rect){16, 120, 201, 32}, "未保存的进度将丢失", 15, ink);
     }
-    PresentBottom();
 }
 
-static void PresentBottom(void)
+// 3DS 竖向存储像素，每次仅转置变化矩形，并按连续列刷新缓存。
+static void CopyRect(u16 *pixels, SDL_Rect r)
 {
-    u16 *pixels = (u16 *)gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
-    if (!pixels) return;
-    for (int y = 0; y < ScreenH; ++y) {
-        const u16 *row = (const u16 *)((const u8 *)frame->pixels + y * frame->pitch);
-        for (int x = 0; x < ScreenW; ++x)
-            pixels[x * ScreenH + ScreenH - 1 - y] = row[x];
+    for (int x = r.x; x < r.x+r.w; ++x) {
+        u16 *dst = pixels + (x+1)*ScreenH - r.y;
+        for (int y = r.y; y < r.y+r.h; ++y)
+            *--dst = FrameRow(y)[x];
     }
-    GSPGPU_FlushDataCache(pixels, ScreenW * ScreenH * sizeof(*pixels));
+    GSPGPU_FlushDataCache(pixels + r.x*ScreenH, r.w*ScreenH*sizeof(*pixels));
+}
+
+static void PresentBottom(const Damage *changes)
+{
+    static u16 *last, *previous;
+    static Damage lastChanges;
+    u16 *pixels = (u16 *)gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
+    if (!pixels) {
+        dirty = RedrawAll;
+        return;
+    }
+    Damage update = {0};
+    if (changes) update = *changes;
+    else AddRect(&update, wholeScreen);
+    if (!update.count) {
+        dirty = 0;
+        return;
+    }
+
+    // 双缓冲的背面可能还停留在前两帧。合并上次的脏区，避免交替出现残影。
+    Damage copy = update;
+    if (pixels != last) {
+        if (pixels != previous || lastChanges.rects[0].w == ScreenW) {
+            copy.count = 1;
+            copy.rects[0] = wholeScreen;
+        } else {
+            for (int i = 0; i < lastChanges.count; ++i)
+                AddRect(&copy, lastChanges.rects[i]);
+        }
+    }
+    for (int i = 0; i < copy.count; ++i) CopyRect(pixels, copy.rects[i]);
     gfxScreenSwapBuffers(GFX_BOTTOM, false);
-    dirty = false;
+    previous = last;
+    last = pixels;
+    lastChanges = update;
+    dirty = 0;
+}
+
+void DrawBottomMap(bool force)
+{
+    if (!frame || (!force && !dirty)) return;
+    if (editing) {
+        PresentBottom(NULL);
+        return;
+    }
+    bool full = force || (dirty & RedrawAll);
+    Damage changes = {0};
+    if (full) DrawBottomBackground();
+    if (mapVisible && !confirming) UpdateMap(&changes, full);
+    if (full) DrawMapControls();
+    PresentBottom(full ? NULL : &changes);
 }
 
 // Panel strings come from the GBK Lua scripts and the game's character records.
@@ -505,7 +676,7 @@ int HAPI_EditorPanel(lua_State *L)
         lua_pop(L, 9);
     }
     editing = true;
-    PresentBottom();
+    PresentBottom(NULL);
     int selected = 0;
     for (;;) {
         int key = JY_GetKey();
