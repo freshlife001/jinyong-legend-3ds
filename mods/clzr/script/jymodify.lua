@@ -25,7 +25,7 @@ function SetModify()
    Menu_System=Menu_System_new;
 
    --在此定义特殊物品。没有定义的均调用缺省物品函数
-    --JY.ThingUseFunction[182]=Show_Position;     --罗盘函数
+    JY.ThingUseFunction[182]=Show_Position;     --罗盘函数
 	--JY.ThingUseFunction[0]=newThing_0;   --改变原来康贝特的功能为醉生梦死酒忘记武功。
 	--JY.ThingUseFunction[2]=newThing_2;
 
@@ -90,16 +90,6 @@ end
 
 ----------------------------------------------------------------
 ---------------------------物品使用函数--------------------------
-
-
---罗盘函数，显示主地图主角位置
-function Show_Position()
-    if JY.Status ~=GAME_MMAP then
-        return 0;
-    end
-    DrawStrBoxWaitKey(string.format("当前位置(%d,%d)",JY.Base["人X"],JY.Base["人Y"]),C_ORANGE,CC.DefaultFont);
-	return 1;
-end
 
 
 --醉生梦死酒。喝后可以忘掉一种武功

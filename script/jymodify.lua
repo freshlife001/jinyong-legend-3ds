@@ -92,16 +92,6 @@ end
 ---------------------------物品使用函数--------------------------
 
 
---罗盘函数，显示主地图主角位置
-function Show_Position()
-    if JY.Status ~=GAME_MMAP then
-        return 0;
-    end
-    DrawStrBoxWaitKey(string.format("当前位置(%d,%d)",JY.Base["人X"],JY.Base["人Y"]),C_ORANGE,CC.DefaultFont);
-	return 1;
-end
-
-
 --醉生梦死酒。喝后可以忘掉一种武功
 function newThing_0(id)
     if JY.Status ==GAME_WMAP then

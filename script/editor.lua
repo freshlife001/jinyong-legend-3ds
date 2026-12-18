@@ -1,4 +1,4 @@
--- 只编辑当前游戏的队员和背包。进度仍由原来的存档菜单保存。
+-- 修改只影响当前进度，仍由原来的存档菜单保存。
 local pages = {
     {"基础", "生命最大值", "内力最大值", "攻击力", "防御力", "轻功"},
     {"修养", "资质", "品德", "武学常识", "体力", "攻击带毒"},
@@ -73,12 +73,11 @@ local function run()
         end
 
         add(234,22,84,19,"side","修改器")
-        button(234,42,"队员属性","list",screen=="list" and "red" or nil)
-        button(234,80,"全队恢复","heal",screen=="heal" and "red" or nil)
-        button(234,118,"加银两","money",screen=="money" and "red" or nil)
-        add(234,154,84,20,"side","现有银两")
-        add(234,174,84,20,"side",tostring(money))
-        button(234,200,"返回游戏","exit")
+        button(234,44,"队员属性","list",screen=="list" and "red" or nil)
+        button(234,84,"全队恢复","heal",screen=="heal" and "red" or nil)
+        button(234,124,"加银两","money",screen=="money" and "red" or nil)
+        button(234,164,"复刻版优化","options",screen=="options" and "red" or nil)
+        button(234,204,"返回游戏","exit")
 
         if screen=="list" then
             local name=p["姓名"].." "..member.."/"..#team
@@ -88,6 +87,14 @@ local function run()
                 add(16,44+(i-1)*32,201,29,"row",key,"edit",p[key].."  >")
             end
             arrows(204,pages[page][1].." "..page.."/"..#pages,"back","forward")
+        elseif screen=="options" then
+            local enabled=RemakeEnabled()
+            line(12,"复刻版优化","title")
+            add(16,45,201,34,"row","点击切换","toggle",enabled and "已开启" or "已关闭")
+            line(91,enabled and "遇水自动乘船" or "需到停船处上船")
+            line(117,enabled and "罗盘只显示人物位置" or "罗盘显示人物和船位")
+            line(143,enabled and "洞穴视野不受限" or "洞穴仅照亮主角周围")
+            line(192,"手动存档后保留设置")
         elseif screen=="edit" then
             local max=CC.PersonAttribMax[field]
             line(9,p["姓名"].." · "..field,"title")
@@ -141,7 +148,8 @@ local function run()
             field=item[6]
             screen,draft="edit",p[field]
         elseif action=="money" then screen,draft="money",money
-        elseif action=="list" or action=="heal" then screen=action
+        elseif action=="list" or action=="heal" or action=="options" then screen=action
+        elseif action=="toggle" then SetRemakeEnabled(not RemakeEnabled())
         elseif action=="restore" then
             notice="已恢复 "..recover(team).." 名队员"
             screen="done"

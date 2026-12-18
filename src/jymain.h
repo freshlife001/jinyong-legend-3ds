@@ -186,10 +186,8 @@ int JY_SetMMap(short x, short y , int flag, short v);
 
 
 
-int BuildingSort(short x, short y, short Mypic);
-
 // 绘制主地图
-int JY_DrawMMap(int x, int y, int Mypic);
+int JY_DrawMMap(int x, int y, int Mypic, const BuildingType *boat);
 
 int JY_LoadSMap(const char *Sfilename,const char*tmpfilename, int num,int x_max,int y_max,
 				const char *Dfilename,int d_num1,int d_num2);
@@ -212,7 +210,7 @@ int JY_GetD(int Sceneid,int id,int i);
 
 int JY_SetD(int Sceneid,int id,int i,int v);
 
-int JY_DrawSMap(int sceneid,int x, int y,int xoff,int yoff, int Mypic);
+int JY_DrawSMap(int sceneid,int x, int y,int xoff,int yoff, int Mypic, int dark);
 
 int JY_LoadWarMap(const char *WarIDXfilename,const char *WarGRPfilename, int mapid,int num, int x_max,int y_max);
 

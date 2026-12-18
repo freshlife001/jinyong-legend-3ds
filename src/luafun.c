@@ -332,7 +332,8 @@ int HAPI_DrawMMap(lua_State *pL)
 	int y=(int)lua_tonumber(pL,2);
 	int mypic=(int)lua_tonumber(pL,3);	
 
-    JY_DrawMMap(x,y,mypic);
+    BuildingType boat = {lua_tointeger(pL,4), lua_tointeger(pL,5), lua_tointeger(pL,6)};
+    JY_DrawMMap(x,y,mypic,boat.num > 0 ? &boat : NULL);
 #ifdef __3DS__
     SetMapPosition(x, y);
 #endif
@@ -468,7 +469,7 @@ int HAPI_DrawSMap(lua_State *pL)
 	int yoff=(int)lua_tonumber(pL,5);
 	int mypic=(int)lua_tonumber(pL,6);
  
-    JY_DrawSMap(sceneid,x,y,xoff,yoff,mypic);
+    JY_DrawSMap(sceneid,x,y,xoff,yoff,mypic,lua_toboolean(pL,7));
  
 	return 0;
 }

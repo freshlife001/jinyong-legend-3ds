@@ -3,6 +3,7 @@
 //为加快速度，这些函数改为c中实现
 
 #include <stdlib.h> 
+#include <math.h>
 #include "jymain.h"
 
  
@@ -381,7 +382,7 @@ int JY_SetMMap(short x, short y , int flag, short v)
 // 主地图建筑排序 
 // x,y 主角坐标
 // Mypic 主角贴图编号
-int BuildingSort(short x, short y, short Mypic)
+static int BuildingSort(short x, short y, short Mypic, const BuildingType *boat)
 {
 
     int rangex=g_ScreenW/(2*g_XScale)/2+1+g_MMapAddX;
@@ -414,6 +415,11 @@ int BuildingSort(short x, short y, short Mypic)
 		for(j=ymin;j<=ymax;j++){
 			int ij3=JY_GetMMap(i,j,3);
 			int ij4=JY_GetMMap(i,j,4);
+            // 停船与人物、建筑一起排序，不写入碰撞层。
+            if (boat && i == boat->x && j == boat->y) {
+                Build[p++] = *boat;
+                continue;
+            }
 			if( (ij3!=0) && (ij4!=0)){
 				repeat=0;
 				for(k=0;k<p;k++){
@@ -462,7 +468,7 @@ int BuildingSort(short x, short y, short Mypic)
 
 
 // 绘制主地图
-int JY_DrawMMap(int x, int y, int Mypic)
+int JY_DrawMMap(int x, int y, int Mypic, const BuildingType *boat)
 {
 
 	int i,j;
@@ -494,7 +500,7 @@ int JY_DrawMMap(int x, int y, int Mypic)
 	}
 
 	//建筑排序
-    BuildingSort((short)x, (short)y, (short)Mypic);
+    BuildingSort((short)x, (short)y, (short)Mypic, boat);
 
 	JY_FillColor(0,0,0,0,0);
 
@@ -780,7 +786,25 @@ int JY_SetD(int Sceneid,int id,int i,int v)
 
 
 // 绘制场景地图
-int JY_DrawSMap(int sceneid,int x, int y,int xoff,int yoff, int Mypic)
+// 只遮盖本次重绘的地图区域。菜单和对白在地图之后绘制。
+static void MaskCave(SDL_Rect rect, int cx, int cy)
+{
+    const int rx = 6*g_XScale, ry = 8*g_YScale;
+    for (int row = rect.y; row < rect.y + rect.h; ++row) {
+        int dy = row - cy;
+        if (abs(dy) >= ry) {
+            JY_FillColor(rect.x, row, rect.x+rect.w, row+1, 0);
+            continue;
+        }
+        int span = (int)(rx * sqrtf(1.0f - (float)(dy*dy)/(ry*ry)));
+        int left = limitX(cx-span, rect.x, rect.x+rect.w);
+        int right = limitX(cx+span, rect.x, rect.x+rect.w);
+        if (left > rect.x) JY_FillColor(rect.x, row, left, row+1, 0);
+        if (right < rect.x+rect.w) JY_FillColor(right, row, rect.x+rect.w, row+1, 0);
+    }
+}
+
+int JY_DrawSMap(int sceneid,int x, int y,int xoff,int yoff, int Mypic, int dark)
 {
 
     //int rangex=g_ScreenW/(2*g_XScale)/2+1+g_SMapAddX;
@@ -869,6 +893,11 @@ int JY_DrawSMap(int sceneid,int x, int y,int xoff,int yoff, int Mypic)
 		}
 	}
 
+    if (dark) {
+        int cx = g_ScreenW/2 + (yoff-xoff)*g_XScale;
+        int cy = g_ScreenH/2 - (xoff+yoff)*g_YScale - JY_GetS(sceneid,x,y,4);
+        MaskCave(rect, cx, cy-g_YScale);
+    }
     return 0;
 }
 

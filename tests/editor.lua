@@ -21,6 +21,76 @@ local function tap(...)
     assert(closed and #actions==0)
 end
 
+-- 在两版实际海岸上验证开关、船位、罗盘和场景绘制参数。
+local function checkExploration(source)
+    local root=source=="script/" and "data/" or "mods/clzr/data/"
+    local function read(file)
+        local f=assert(io.open(root..file,"rb"))
+        local data=f:read("*a")
+        f:close()
+        return data
+    end
+    local layers={[0]=read("earth.002"),[3]=read("buildx.002"),[4]=read("buildy.002")}
+    local header=read(source=="script/" and "ranger.grp" or "save/ranger.grp")
+    local b=JY.Base
+    for _,key in ipairs({"船X","船Y","船方向","乘船","原版探索"}) do
+        b[key]=string.unpack("<i2",header,CC.Base_S[key][1]+1)
+    end
+    assert(RemakeEnabled() and b["船X"]==109 and b["船Y"]==100)
+    dofile(source.."jymodify.lua")
+    SetModify()
+    local key,world,dark,compass
+    function lib.GetKey() return key end
+    function lib.GetMMap(x,y,l) return (string.unpack("<i2",layers[l],2*(480*y+x)+1)) end
+    function lib.SetClip() end
+    function lib.PicGetXY() return 32,40,16,36 end
+    function lib.ShowSurface() end
+    function lib.DrawMMap(...) world={...} end
+    function lib.DrawSMap(s,x,y,dx,dy,pic,mask) dark=mask end
+    local originalBox=DrawStrBoxWaitKey
+    function DrawStrBoxWaitKey(text) compass=text end
+    local function step(input,x,y,aboard)
+        key=input
+        Game_MMap()
+        assert(b["人X"]==x and b["人Y"]==y and b["乘船"]==aboard)
+    end
+    local function toggle() tap("复刻版优化","点击切换","返回游戏") end
+    JY.Status=GAME_MMAP
+    b["人X"],b["人Y"]=108,99
+    step(VK_RIGHT,109,99,1)
+    assert(#world==3 and UseThing(182)==1 and not compass:find("船位"))
+    step(VK_LEFT,108,99,0)
+    toggle()
+    step(VK_RIGHT,108,99,0)
+    assert(world[4]==109 and world[5]==100 and world[6]==CC.BoatStartPic*2)
+    step(VK_DOWN,108,100,0)
+    step(VK_RIGHT,109,100,1)
+    assert(#world==3)
+    step(VK_UP,109,99,1)
+    step(VK_LEFT,108,99,0)
+    assert(world[4]==109 and world[5]==99)
+    assert(UseThing(182)==1 and compass=="当前位置(108,99)  船位(109,99)")
+    DrawStrBoxWaitKey=originalBox
+    step(VK_DOWN,108,100,0)
+    step(VK_RIGHT,108,100,0)
+    toggle()
+    step(VK_RIGHT,109,100,1)
+    toggle()
+    assert(b["船X"]==109 and b["船Y"]==100)
+    step(VK_LEFT,108,100,0)
+    JY.Status,JY.SubScene=GAME_SMAP,5
+    b["人X1"],b["人Y1"]=12,12
+    DrawSMap()
+    assert(dark)
+    JY.SubScene=70
+    DrawSMap()
+    assert(not dark)
+    JY.SubScene=5
+    toggle()
+    DrawSMap(1)
+    assert(not dark and RemakeEnabled())
+end
+
 for _,source in ipairs({"script/","mods/clzr/script/"}) do
     lib={}
     dofile(source.."jyconst.lua")
@@ -68,6 +138,7 @@ for _,source in ipairs({"script/","mods/clzr/script/"}) do
     for i=1,CC.MyThingNum do JY.Base["物品"..i]=1 end
     tap("加银两","B","B")
     assert(not instruct_31(1))
+    checkExploration(source)
     print("PASS",source)
 end
 

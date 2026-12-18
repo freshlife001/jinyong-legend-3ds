@@ -377,6 +377,62 @@ function NewGame()     --选择新游戏，设置主角初始属性
 end
 
 
+-- 只有明确写入标记才关闭优化，旧存档和新游戏默认开启。
+local classicMarker=0x4a59
+function RemakeEnabled()
+    return JY.Base["原版探索"]~=classicMarker
+end
+
+local function moveBoat(x,y,direction)
+    local b=JY.Base
+    b["船X"],b["船Y"],b["船方向"]=x,y,direction
+    b["船X1"]=x+CC.DirectX[direction+1]
+    b["船Y1"]=y+CC.DirectY[direction+1]
+end
+
+function SetRemakeEnabled(enabled)
+    local b=JY.Base
+    b["原版探索"]=enabled and 0 or classicMarker
+    if not enabled and b["乘船"]==1 then
+        moveBoat(b["人X"],b["人Y"],b["人方向"])
+    end
+    JY.oldMMapX,JY.oldSMapX=-1,-1
+end
+
+function Show_Position()
+    if JY.Status~=GAME_MMAP then return 0 end
+    local b=JY.Base
+    local text=string.format("当前位置(%d,%d)",b["人X"],b["人Y"])
+    if not RemakeEnabled() then
+        text=text..string.format("  船位(%d,%d)",b["船X"],b["船Y"])
+    end
+    DrawStrBoxWaitKey(text,C_ORANGE,CC.DefaultFont)
+    return 1
+end
+
+local function DrawWorldMap(pic)
+    local b=JY.Base
+    if not RemakeEnabled() and b["乘船"]==0 then
+        local boat=CC.BoatStartPic+b["船方向"]*4
+        lib.DrawMMap(b["人X"],b["人Y"],pic,b["船X"],b["船Y"],boat*2)
+    else
+        lib.DrawMMap(b["人X"],b["人Y"],pic)
+    end
+end
+
+local function isWater(x,y)
+    return CC.MMapBoat[lib.GetMMap(x,y,0)]==1
+end
+
+-- 读档、从场景返回和剧情传送都要按实际落点恢复乘船状态。
+local function syncBoat()
+    local b=JY.Base
+    b["乘船"]=isWater(b["人X"],b["人Y"]) and 1 or 0
+    if not RemakeEnabled() and b["乘船"]==1 then
+        moveBoat(b["人X"],b["人Y"],b["人方向"])
+    end
+end
+
 function Game_Cycle()       --游戏主循环
     lib.Debug("Start game cycle");
 
@@ -403,7 +459,7 @@ function Game_Cycle()       --游戏主循环
 
             Init_MMap();
 
-            lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],GetMyPic());
+            DrawWorldMap(GetMyPic());
 			lib.ShowSlow(50,0);
         elseif JY.Status==GAME_MMAP then
             Game_MMap();
@@ -437,6 +493,7 @@ function Init_MMap()   --初始化主地图数据
 	JY.oldMMapX=-1;
 	JY.oldMMapY=-1;
 
+    syncBoat()
     PlayMIDI(JY.MmapMusic);
 end
 
@@ -476,20 +533,17 @@ function Game_MMap()      --主地图
         y=JY.Base["人Y"];
     end
 
-	JY.SubScene=CanEnterScene(x,y);   --判断是否进入子场景
-
-    if lib.GetMMap(x,y,3)==0 and lib.GetMMap(x,y,4)==0 then     --没有建筑，可以到达
-        JY.Base["人X"]=x;
-        JY.Base["人Y"]=y;
+    x=limitX(x,10,CC.MWidth-10)
+    y=limitX(y,10,CC.MHeight-10)
+    local base=JY.Base
+    local blocked=not RemakeEnabled() and base["乘船"]==0 and isWater(x,y)
+        and (x~=base["船X"] or y~=base["船Y"])
+    JY.SubScene=blocked and -1 or CanEnterScene(x,y)
+    if not blocked and lib.GetMMap(x,y,3)==0 and lib.GetMMap(x,y,4)==0 then
+        base["人X"],base["人Y"]=x,y
     end
-    JY.Base["人X"]=limitX(JY.Base["人X"],10,CC.MWidth-10);           --限制坐标不能超出范围
-    JY.Base["人Y"]=limitX(JY.Base["人Y"],10,CC.MHeight-10);
-
-    if CC.MMapBoat[lib.GetMMap(JY.Base["人X"],JY.Base["人Y"],0)]==1 then
-	    JY.Base["乘船"]=1;
-	else
-	    JY.Base["乘船"]=0;
-	end
+    -- 上岸后不再更新船位，船留在最后一格水面。
+    syncBoat()
 
 	local pic=GetMyPic();
 
@@ -499,15 +553,15 @@ function Game_MMap()      --主地图
 				local rr=ClipRect(Cal_PicClip(0,0,JY.oldMMapPic,0,0,0,pic,0));
 				if rr~=nil then
 					lib.SetClip(rr.x1,rr.y1,rr.x2,rr.y2);
-					lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],pic);             --显示主地图
+					DrawWorldMap(pic);             --显示主地图
 				end
 			end
 		else
 			lib.SetClip(0,0,CC.ScreenW,CC.ScreenH);
-			lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],pic);             --显示主地图
+			DrawWorldMap(pic);             --显示主地图
 		end
 	else  --全部显示
-		lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],pic);             --显示主地图
+		DrawWorldMap(pic);             --显示主地图
 	end
 
 	if CC.ShowXY==1 then
@@ -636,7 +690,7 @@ function GetMyPic()      --计算主角当前贴图
 		end
 	end
 
-	if JY.Base["乘船"]==0 then
+	if JY.Status~=GAME_MMAP or JY.Base["乘船"]==0 then
         n=CC.MyStartPic+JY.Base["人方向"]*7+JY.MyCurrentPic;
 	else
 	    n=CC.BoatStartPic+JY.Base["人方向"]*4+JY.MyCurrentPic;
@@ -1418,7 +1472,7 @@ function Game_SMap()         --场景处理主函数
 		JY.oldSMapX=-1;
 		JY.oldSMapY=-1;
 
-        lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],GetMyPic());
+        DrawWorldMap(GetMyPic());
         lib.ShowSlow(50,0)
         lib.GetKey();
         return;
@@ -1602,8 +1656,13 @@ function DrawSMap(fastdraw)         --绘场景地图
 	local x=limitX(x0,CC.SceneXMin,CC.SceneXMax)-JY.Base["人X1"];
 	local y=limitX(y0,CC.SceneYMin,CC.SceneYMax)-JY.Base["人Y1"];
 
+    local dark=CC.CaveScenes[JY.SubScene] and not RemakeEnabled()
+    -- 靠近地图边缘时镜头会停止移动，但照亮区域仍跟着人物走。
+    if dark and (JY.oldSMapX~=JY.Base["人X1"] or JY.oldSMapY~=JY.Base["人Y1"]) then
+        JY.oldSMapX=-1
+    end
     if fastdraw==0 then
-		lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic);
+		lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic,dark);
     else
 		if JY.oldSMapX>=0 and JY.oldSMapY>=0 and
 		   JY.oldSMapX+JY.oldSMapXoff==JY.Base["人X1"]+x and         --绘图中心点不变，人走路也可以用裁剪方式绘图
@@ -1649,16 +1708,16 @@ function DrawSMap(fastdraw)         --绘场景地图
 				for i=0,num_clip-1 do
 					if clip[i]~=nil then
 						lib.SetClip(clip[i].x1,clip[i].y1,clip[i].x2,clip[i].y2);
-						lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic);
+						lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic,dark);
 					end
 				end
 			else    --面积太大，直接重绘
 				lib.SetClip(0,0,CC.ScreenW,CC.ScreenH);   --由于redraw=0，必须给出裁剪矩形以后才能ShowSurface
-				lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic);
+				lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic,dark);
 			end
 		else
 			lib.SetClip(0,0,CC.ScreenW,CC.ScreenH);
-			lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic);
+			lib.DrawSMap(JY.SubScene,JY.Base["人X1"],JY.Base["人Y1"],x,y,JY.MyPic,dark);
 		end
     end
 
@@ -2860,7 +2919,7 @@ function Cls(x1,y1,x2,y2)                    --清除屏幕
 	    lib.FillColor(0,0,0,0,0);
         lib.LoadPicture(CC.FirstFile,-1,-1);
 	elseif JY.Status==GAME_MMAP then
-        lib.DrawMMap(JY.Base["人X"],JY.Base["人Y"],GetMyPic());             --显示主地图
+        DrawWorldMap(GetMyPic());             --显示主地图
 	elseif JY.Status==GAME_SMAP then
         DrawSMap();
 	elseif JY.Status==GAME_WMAP then

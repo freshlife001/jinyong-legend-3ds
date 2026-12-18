@@ -116,7 +116,7 @@ function SetGlobalConst()
 
    CC.Base_S={};         --保存基本数据的结构，以便以后存取
    CC.Base_S["乘船"]={0,0,2}   -- 起始位置(从0开始)，数据类型(0有符号 1无符号，2字符串)，长度
-   CC.Base_S["无用"]={2,0,2};
+   CC.Base_S["原版探索"]={2,0,2};  -- 沿用原存档的空闲字段
    CC.Base_S["人X"]={4,0,2};
    CC.Base_S["人Y"]={6,0,2};
    CC.Base_S["人X1"]={8,0,2};
@@ -373,6 +373,12 @@ function SetGlobalConst()
         for j=v[1],v[2],2 do
             CC.MMapBoat[j]=1;
         end
+    end
+
+    -- 按场景行号区分洞穴和室外地图。冰火岛、侠客岛的入口直通洞内。
+    CC.CaveScenes={}
+    for _,id in ipairs({5,7,10,13,14,18,41,42,46,65,66,67,72,74,79,82,83,84,85,88,89,90,91,101}) do
+        CC.CaveScenes[id]=true
     end
 
     CC.SceneWater={};    --场景人不能进入的贴图
