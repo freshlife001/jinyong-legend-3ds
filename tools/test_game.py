@@ -64,13 +64,13 @@ def tool(name):
     return os.getenv(name.upper()) or shutil.which(name) or str(local)
 
 
-def boot(work, executable, core, marker):
+def boot(work, executable, core, marker, timeout=180):
     saves = work / "saves"
     cmd = [executable, "-v", "--appendconfig", str(work / "retroarch.cfg"),
            "-L", core, str(work / "probe.cxi")]
     with (work / (marker + ".log")).open("wb") as log, subprocess.Popen(cmd, stdout=log, stderr=log) as proc:
         try:
-            deadline = time.monotonic() + 180
+            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 result = next(saves.glob(f"**/00198600/data/00000001/{marker}"), None)
                 if result and result.stat().st_size:
@@ -89,17 +89,19 @@ def boot(work, executable, core, marker):
                     proc.kill()
 
 
-def emulator_test(work, expected):
-    executable, core = emulator_paths()
+def prepare_probe(work, expected, probe, *, source_scripts=False):
     rom = work / "romfs"
     with (work / "extract.log").open("wb") as log:
         subprocess.run([tool("ctrtool"), "--romfsdir=" + str(rom), "--exefsdir=" + str(work / "exefs"),
                         str(ROOT / "canglong-zhuri-3ds.cia")], stdout=log, check=True)
+    # 仅显式选择开发模式时覆盖临时副本，常规回归仍须验证 CIA 内脚本。
+    if source_scripts:
+        shutil.copytree(expected, rom, dirs_exist_ok=True)
     for file in expected.rglob("*"):
         if file.is_file() and file.read_bytes() != (rom / file.relative_to(expected)).read_bytes():
             raise ValueError("CIA 和当前源码不一致，请先运行 make clzr-cia")
     with (rom / "script/jymain.lua").open("ab") as out:
-        out.write(b"\n" + (ROOT / "tests/title_roundtrip.lua").read_text(encoding="utf8").encode("gbk"))
+        out.write(b"\n" + probe.encode("gbk"))
     rsf = (ROOT / "meta/jy.rsf").read_text().replace("0x1985", "0x1986").replace("build/romfs", rom.as_posix())
     (work / "test.rsf").write_text(rsf)
     subprocess.run([tool("makerom"), "-f", "cxi", "-o", str(work / "probe.cxi"), "-elf",
@@ -111,6 +113,12 @@ def emulator_test(work, expected):
     (work / "retroarch.cfg").write_text(f'savefile_directory = "{saves.as_posix()}"\n'
                                         'config_save_on_exit = "false"\nvideo_driver = "vulkan"\n'
                                         'pause_nonactive = "false"\n', encoding="utf8")
+
+
+def emulator_test(work, expected):
+    executable, core = emulator_paths()
+    prepare_probe(work, expected, (ROOT / "tests/title_roundtrip.lua").read_text(encoding="utf8"))
+    rom = work / "romfs"
     boot(work, executable, core, "saved.ok")
     slot = boot(work, executable, core, "after.txt")
     before = (slot / "before.txt").read_bytes()
