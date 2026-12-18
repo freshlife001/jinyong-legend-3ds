@@ -34,6 +34,7 @@ static const SDL_Color ivory = {246, 229, 190, 0};
 static const SDL_Color mutedIvory = {188, 170, 136, 0};
 static const SDL_Color ink = {57, 38, 24, 0};
 static int playerX = -1, playerY = -1;
+static int boatX = -1, boatY = -1;
 static int viewX, viewY;
 static bool followPlayer = true, dragging;
 static touchPosition lastTouch;
@@ -53,7 +54,10 @@ void EnableBottomEditor(bool enabled)
 {
     if (editorEnabled == enabled) return;
     editorEnabled = enabled;
-    if (!enabled && pressed == EditorAction) pressed = NoAction;
+    if (!enabled) {
+        editorRequested = false;
+        if (pressed == EditorAction) pressed = NoAction;
+    }
     dirty = true;
     DrawBottomMap(false);
 }
@@ -81,9 +85,14 @@ static int ViewStep(void)
 #endif
 }
 
+static bool CanOpenEditor(void)
+{
+    return editorEnabled && !confirming;
+}
+
 static enum BottomAction HitButton(const touchPosition *p)
 {
-    if (!confirming && editorEnabled && Contains(editorButton, *p)) return EditorAction;
+    if (CanOpenEditor() && Contains(editorButton, *p)) return EditorAction;
     const SDL_Rect buttons[] = {visibilityButton, restartButton, zoomInButton, zoomOutButton};
     for (int i = 0; i < (confirming || !mapVisible ? 2 : 4); ++i) {
         enum BottomAction action = VisibilityAction + i;
@@ -132,7 +141,7 @@ bool PollBottomTouch(void)
     pressed = NoAction;
     if (action == NoAction) return false;
     if (action == EditorAction) {
-        editorRequested = editorEnabled;
+        editorRequested = CanOpenEditor();
         return false;
     }
     bool restart = confirming && action == VisibilityAction;
@@ -262,14 +271,73 @@ void FreeBottomMap(void)
     frame = background = buttons = overview = detail = scaledMap = NULL;
 }
 
-void SetMapPosition(int x, int y)
+void SetMapPosition(int x, int y, int bx, int by)
 {
-    if (playerX != x || playerY != y) {
-        playerX = x;
-        playerY = y;
-        if (!dragging || x < 0 || y < 0) followPlayer = true;
-        if (mapVisible && !confirming) dirty = true;
+    if (playerX == x && playerY == y && boatX == bx && boatY == by) return;
+    if ((playerX != x || playerY != y) && (!dragging || x < 0 || y < 0))
+        followPlayer = true;
+    playerX = x;
+    playerY = y;
+    boatX = bx;
+    boatY = by;
+    if (mapVisible && !confirming) dirty = true;
+}
+
+typedef struct { int x, y; } MapPoint;
+
+// Both markers use the same source map and crop, including after dragging.
+static MapPoint MapSource(int x, int y)
+{
+#ifdef JY_CLZR
+    int extent = zoom != Overview && detail ? detail->w : MapWidth;
+    return (MapPoint){(x * 2 + 1) * extent / MapWidth, (y * 2 + 1) * extent / MapHeight};
+#else
+    // Printed origin and 450 ticks on the original map.
+    return (MapPoint){85 + (x * 957 + 225) / 450, 145 + (y * 1030 + 225) / 450};
+#endif
+}
+
+static bool ProjectMarker(MapPoint src, SDL_Rect crop, MapPoint *point)
+{
+    int dx = src.x - crop.x, dy = src.y - crop.y;
+    if (dx < 0 || dx >= crop.w || dy < 0 || dy >= crop.h) return false;
+    point->x = mapWindow.x + dx * mapWindow.w / crop.w;
+    point->y = mapWindow.y + dy * mapWindow.h / crop.h;
+    return true;
+}
+
+static void DrawBoatMarker(MapPoint pos)
+{
+    // Blue sail and hull with an ivory edge for both parchment and ocean.
+    static const char shape[][14] = {
+        "     ...     ",
+        "    .##.     ",
+        "   .###..    ",
+        "  .####.#.   ",
+        " .#####.##.  ",
+        ".######.###. ",
+        "......#......",
+        ".###########.",
+        " .#########. ",
+        "  .........  "
+    };
+    for (int row = 0; row < 10; ++row) {
+        for (int col = 0; col < 13; ++col) {
+            char c = shape[row][col];
+            if (c == ' ') continue;
+            SDL_Rect pixel = {pos.x + col - 6, pos.y + row - 5, 1, 1};
+            SDL_FillRect(frame, &pixel, c == '#' ? 0x0293 : 0xff9a);
+        }
     }
+}
+
+static void DrawCoordinates(int left, int width, const char *text, SDL_Color color)
+{
+    SDL_Rect border = {left, 222, width, 13};
+    SDL_Rect plate = {left+1, 223, width-2, 11};
+    SDL_FillRect(frame, &border, 0xb44a);
+    SDL_FillRect(frame, &plate, 0xd58f);
+    Caption(border, text, 10, color);
 }
 
 static void PresentBottom(void);
@@ -284,22 +352,16 @@ void DrawBottomMap(bool force)
     DrawBottomBackground();
     bool located = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
     bool show = mapVisible && !confirming;
-    int x = -1, y = -1;
-#ifdef JY_CLZR
-    int extent = zoom != Overview && detail ? detail->w : MapWidth;
-    int sourceX = (playerX * 2 + 1) * extent / MapWidth;
-    int sourceY = (playerY * 2 + 1) * extent / MapHeight;
-#else
-    // Project world coordinates using the printed origin and 450 ticks.
-    int sourceX = located ? 85 + (playerX * 957 + 225) / 450 : 0;
-    int sourceY = located ? 145 + (playerY * 1030 + 225) / 450 : 0;
-#endif
+    bool hasBoat = boatX >= 0 && boatX < 480 && boatY >= 0 && boatY < 480;
+    MapPoint player = MapSource(playerX, playerY);
+    SDL_Rect crop = {MapLeft, MapTop, MapWidth, MapHeight};
     if (show && detail && zoom != Overview) {
         int step = ViewStep();
-        SDL_Rect crop = {0, 0, mapWindow.w * step / 2, mapWindow.h * step / 2};
+        crop.w = mapWindow.w * step / 2;
+        crop.h = mapWindow.h * step / 2;
         if (followPlayer) {
-            viewX = 2 * (located ? sourceX : detail->w / 2) - crop.w;
-            viewY = 2 * (located ? sourceY : detail->h / 2) - crop.h;
+            viewX = 2 * (located ? player.x : detail->w / 2) - crop.w;
+            viewY = 2 * (located ? player.y : detail->h / 2) - crop.h;
         }
         viewX = limitX(viewX, 0, 2 * (detail->w - crop.w));
         viewY = limitX(viewY, 0, 2 * (detail->h - crop.h));
@@ -309,44 +371,45 @@ void DrawBottomMap(bool force)
         if (step == 2) SDL_BlitSurface(detail, &crop, frame, &dest);
         else if (SDL_SoftStretch(detail, &crop, scaledMap, NULL) == 0)
             SDL_BlitSurface(scaledMap, NULL, frame, &dest);
-        if (sourceX >= crop.x && sourceX < crop.x + crop.w &&
-            sourceY >= crop.y && sourceY < crop.y + crop.h) {
-            x = mapWindow.x + (sourceX - crop.x) * mapWindow.w / crop.w;
-            y = mapWindow.y + (sourceY - crop.y) * mapWindow.h / crop.h;
-        }
     } else if (show && overview) {
         SDL_Rect dest = mapWindow;
         SDL_BlitSurface(overview, NULL, frame, &dest);
-        x = mapWindow.x + (sourceX - MapLeft) * overview->w / MapWidth;
-        y = mapWindow.y + (sourceY - MapTop) * overview->h / MapHeight;
     }
     if (show && located) {
-        if (x >= mapWindow.x && x < mapWindow.x + mapWindow.w &&
-            y >= mapWindow.y && y < mapWindow.y + mapWindow.h) {
-            SDL_SetClipRect(frame, &mapWindow);
-            for (int dy = -4; dy <= 4; ++dy) {
-                for (int dx = -4; dx <= 4; ++dx) {
+        MapPoint hero, boat;
+        bool heroVisible = ProjectMarker(player, crop, &hero);
+        int radius = 4;
+        SDL_SetClipRect(frame, &mapWindow);
+        if (hasBoat && ProjectMarker(MapSource(boatX, boatY), crop, &boat)) {
+            // Keep both positions exact, including when the player is aboard.
+            if (heroVisible && abs(hero.x - boat.x) < 11 && abs(hero.y - boat.y) < 10)
+                radius = 2;
+            DrawBoatMarker(boat);
+        }
+        if (heroVisible) {
+            for (int dy = -radius; dy <= radius; ++dy) {
+                for (int dx = -radius; dx <= radius; ++dx) {
                     int distance = dx * dx + dy * dy;
-                    if (distance <= 16) {
-                        SDL_Rect pixel = {x + dx, y + dy, 1, 1};
-                        SDL_FillRect(frame, &pixel, distance <= 9 ? 0xa9a4 : 0xff59);
+                    if (distance <= radius * radius) {
+                        SDL_Rect pixel = {hero.x + dx, hero.y + dy, 1, 1};
+                        SDL_FillRect(frame, &pixel, distance <= (radius-1)*(radius-1) ? 0xa9a4 : 0xff59);
                     }
                 }
             }
-            SDL_SetClipRect(frame, NULL);
         }
+        SDL_SetClipRect(frame, NULL);
         char coords[24];
         snprintf(coords, sizeof(coords), "%d, %d", playerX, playerY);
-        SDL_Rect border = {15, 222, 58, 13};
-        SDL_Rect plate = {16, 223, 56, 11};
-        SDL_FillRect(frame, &border, 0xb44a);
-        SDL_FillRect(frame, &plate, 0xd58f);
-        Caption(border, coords, 10, ink);
+        DrawCoordinates(15, 58, coords, ink);
+        if (hasBoat) {
+            snprintf(coords, sizeof(coords), "船 %d, %d", boatX, boatY);
+            DrawCoordinates(147, 70, coords, (SDL_Color){8, 55, 100, 0});
+        }
     }
     DrawButton(visibilityButton, confirming ? Cinnabar : Jade,
                confirming ? "确认重启" : (mapVisible ? "关闭地图" : "打开地图"));
     DrawButton(restartButton, confirming ? Jade : Cinnabar, confirming ? "取消" : "重启游戏");
-    if (!confirming && editorEnabled) DrawButton(editorButton, Jade, "修改器");
+    DrawButton(editorButton, CanOpenEditor() ? Jade : Disabled, "修改器");
     if (!confirming && mapVisible) {
         static const char *const zoomLabels[] = {"原始", "2/3 倍", "0.5 倍", "1/3 倍", "全图"};
         Caption((SDL_Rect){ViewW + 2, 24, ButtonW, 24}, zoomLabels[detail ? zoom : Overview], 13, ivory);

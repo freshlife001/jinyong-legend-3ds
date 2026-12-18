@@ -241,7 +241,7 @@ void ResetBottomTouch(void);
 void InitBottomMap(void);
 void SetBottomVersion(const char *version);
 void FreeBottomMap(void);
-void SetMapPosition(int x, int y);
+void SetMapPosition(int x, int y, int boatX, int boatY);
 void DrawBottomMap(bool force);
 #endif
 int InitSDL(void);

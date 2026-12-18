@@ -39,12 +39,12 @@ local function checkExploration(source)
     assert(RemakeEnabled() and b["船X"]==109 and b["船Y"]==100)
     dofile(source.."jymodify.lua")
     SetModify()
-    local key,world,dark,compass
+    local key,world,dark,compass,bottom
     function lib.GetKey() return key end
     function lib.GetMMap(x,y,l) return (string.unpack("<i2",layers[l],2*(480*y+x)+1)) end
     function lib.SetClip() end
     function lib.PicGetXY() return 32,40,16,36 end
-    function lib.ShowSurface() end
+    function lib.ShowSurface(...) bottom={...} end
     function lib.DrawMMap(...) world={...} end
     function lib.DrawSMap(s,x,y,dx,dy,pic,mask) dark=mask end
     local originalBox=DrawStrBoxWaitKey
@@ -53,6 +53,13 @@ local function checkExploration(source)
         key=input
         Game_MMap()
         assert(b["人X"]==x and b["人Y"]==y and b["乘船"]==aboard)
+        assert(bottom[2]==x and bottom[3]==y)
+        if RemakeEnabled() then
+            assert(bottom[4]==nil and bottom[5]==nil)
+        else
+            assert(bottom[4]==b["船X"] and bottom[5]==b["船Y"])
+            assert(world[4]==bottom[4] and world[5]==bottom[5])
+        end
     end
     local function toggle() tap("复刻版优化","点击切换","返回游戏") end
     JY.Status=GAME_MMAP
@@ -65,7 +72,7 @@ local function checkExploration(source)
     assert(world[4]==109 and world[5]==100 and world[6]==CC.BoatStartPic*2)
     step(VK_DOWN,108,100,0)
     step(VK_RIGHT,109,100,1)
-    assert(#world==3)
+    assert(world[6]==nil and bottom[4]==109 and bottom[5]==100)
     step(VK_UP,109,99,1)
     step(VK_LEFT,108,99,0)
     assert(world[4]==109 and world[5]==99)
@@ -82,13 +89,19 @@ local function checkExploration(source)
     b["人X1"],b["人Y1"]=12,12
     DrawSMap()
     assert(dark)
+    ShowScreen()
+    assert(bottom[4]==109 and bottom[5]==100)
     JY.SubScene=70
     DrawSMap()
     assert(not dark)
     JY.SubScene=5
+    JY.Status=GAME_MMAP
     toggle()
+    JY.Status=GAME_SMAP
     DrawSMap(1)
     assert(not dark and RemakeEnabled())
+    ShowScreen()
+    assert(bottom[4]==nil and bottom[5]==nil)
 end
 
 for _,source in ipairs({"script/","mods/clzr/script/"}) do
@@ -96,7 +109,7 @@ for _,source in ipairs({"script/","mods/clzr/script/"}) do
     dofile(source.."jyconst.lua")
     SetGlobalConst()
     SetGlobal()
-    JY.Status=GAME_SMAP
+    JY.Status=GAME_MMAP
     for i=1,CC.MyThingNum do JY.Base["物品"..i]=-1 end
     for i=1,CC.TeamNum do JY.Base["队伍"..i]=i<=2 and i-1 or -1 end
     for i=0,1 do
@@ -117,15 +130,11 @@ for _,source in ipairs({"script/","mods/clzr/script/"}) do
     assert(hero["资质"]==51 and hero["御剑能力"]==60 and hero["医疗能力"]==49)
     tap("全队恢复","取消","B")
     assert(hero["体力"]==50)
-    WarSetGlobal()
-    WAR.PersonNum,WAR.CurID=2,1
-    JY.Status=GAME_WMAP
-    WAR.Person[0]["人物编号"]=0
-    WAR.Person[1]["人物编号"]=1
-    WAR.Person[1]["死亡"]=false
-    tap("防御力","+1","应用","全队恢复","确认恢复","返回游戏")
-    assert(other["防御力"]==51 and other["生命"]==50 and other["体力"]==100)
-    assert(hero["体力"]==50 and hero["防御力"]==50)
+    lib.EditorPanel=function() error("非大地图打开了修改器") end
+    for _,status in ipairs({GAME_START,GAME_SMAP,GAME_WMAP,GAME_FIRSTMMAP,GAME_DEAD}) do
+        JY.Status=status
+        edit()
+    end
     JY.Status=GAME_MMAP
     tap("全队恢复","确认恢复","返回游戏")
     assert(hero["内力"]==hero["内力最大值"] and hero["受伤程度"]==0 and hero["中毒程度"]==0)
@@ -142,36 +151,53 @@ for _,source in ipairs({"script/","mods/clzr/script/"}) do
     print("PASS",source)
 end
 
--- 体力不足时打开修改器，恢复后应重建指令列表，且不消耗行动。
+-- 大地图走路可点击，菜单、场景、战斗等使用普通输入。
 CONFIG.ScriptPath="script/"
-local choices={"全队恢复","确认恢复","返回游戏"}
+local opened=false
 function lib.EditorPanel(rows)
-    if not rows then return end
-    local label=table.remove(choices,1)
-    for i,row in ipairs(rows) do if row[6]==label then return i end end
-    error("找不到 "..tostring(label))
+    if rows then opened=true; return 0 end
 end
 IncludeFile()
 SetGlobalConst()
 SetGlobal()
-WarSetGlobal()
-JY.Status=GAME_WMAP
+JY.Status=GAME_MMAP
 for i=1,CC.TeamNum do JY.Base["队伍"..i]=i==1 and 0 or -1 end
 for i=1,CC.MyThingNum do JY.Base["物品"..i]=-1 end
-JY.Person[0]={["姓名"]="队员",["内力"]=1,["体力"]=1}
-for key in pairs(CC.PersonAttribMax) do JY.Person[0][key]=1 end
+JY.Person[0]={["姓名"]="队员",["内力"]=50}
+for key in pairs(CC.PersonAttribMax) do JY.Person[0][key]=50 end
+function lib.GetKey(allowed)
+    assert(allowed)
+    return -2
+end
+Game_MMap()
+assert(opened)
+opened=false
+local function noop() end
+lib.EnableKeyRepeat,DrawString,ShowScreen,Cls,DrawBox=noop,noop,noop,noop,noop
+local keys={-1,VK_ESCAPE}
+function lib.GetKey(allowed)
+    assert(not allowed,"非行走状态不应启用修改器")
+    return assert(table.remove(keys,1))
+end
+MMenu()
+assert(#keys==0 and not opened)
+JY.Status=GAME_SMAP
+JY.SubScene=0
+JY.Scene[0]={["跳转场景"]=-1}
+JY.Base["人方向"]=0
+JY.Base["人X1"],JY.Base["人Y1"]=12,12
+DrawSMap,DtoSMap,SceneCanPass=noop,noop,noop
+function GetS() return -1 end
+keys={-1}
+Game_SMap()
+assert(#keys==0 and not opened)
+WarSetGlobal()
+JY.Status=GAME_WMAP
 WAR.PersonNum,WAR.CurID=1,0
 local unit=WAR.Person[0]
 unit["人物编号"],unit["死亡"],unit["移动步数"]=0,false,2
-local function noop() end
-lib.EnableKeyRepeat,DrawString,ShowScreen,Cls,DrawBox=noop,noop,noop,noop,noop
 function War_GetMinNeiLi() return 1 end
-function War_MoveMenu() error("移动不能自动执行") end
 function War_FightMenu() return 1 end
-local keys={-2,VK_DOWN,VK_RETURN}
-function lib.GetKey(allowed)
-    if not allowed then return -1 end
-    return assert(table.remove(keys,1))
-end
-assert(War_Manual()==-2 and #choices==0 and unit["移动步数"]==2)
-print("PASS battle menu refresh")
+keys={-1,-1,VK_DOWN,VK_RETURN}
+assert(War_Manual()==-2 and #keys==0 and not opened)
+print("PASS world-only editor")

@@ -178,18 +178,10 @@ local function enableWalkRepeat()
     lib.EnableKeyRepeat(CONFIG.KeyRepeatDelay, CONFIG.KeyRepeatInterval);
 end
 
--- 只在行走或选择战斗指令时开放修改器，避免在剧情或结算中修改数据。
-local EDITOR_KEY=-2
-local function controlKey(allowEditor)
-    local key=lib.GetKey(allowEditor and openEditor~=nil)
-    if key==EDITOR_KEY then openEditor() end
-    return key
-end
-
 -- 仅在等待选择时减慢连发，执行菜单回调前恢复走路设置。
-local function waitMenuKey(allowEditor)
+local function waitMenuKey()
     lib.EnableKeyRepeat(CONFIG.MenuRepeatDelay, CONFIG.MenuRepeatInterval);
-    local key = WaitKey(allowEditor);
+    local key = WaitKey();
     enableWalkRepeat();
     return key;
 end
@@ -412,9 +404,10 @@ end
 
 local function DrawWorldMap(pic)
     local b=JY.Base
-    if not RemakeEnabled() and b["乘船"]==0 then
-        local boat=CC.BoatStartPic+b["船方向"]*4
-        lib.DrawMMap(b["人X"],b["人Y"],pic,b["船X"],b["船Y"],boat*2)
+    if not RemakeEnabled() then
+        -- 航行时上屏只画主角的船，下屏仍需船位。
+        local docked=b["乘船"]==0 and (CC.BoatStartPic+b["船方向"]*4)*2 or nil
+        lib.DrawMMap(b["人X"],b["人Y"],pic,b["船X"],b["船Y"],docked)
     else
         lib.DrawMMap(b["人X"],b["人Y"],pic)
     end
@@ -501,7 +494,12 @@ end
 function Game_MMap()      --主地图
 
     local direct = -1;
-    local keypress = controlKey(true);
+    -- 只有大地图行走时允许下屏修改器，菜单和场景均使用普通输入。
+    local keypress = lib.GetKey(openEditor~=nil)
+    if keypress==-2 and openEditor then
+        openEditor()
+        return
+    end
     if keypress ~= -1 then
 	    JY.MyTick=0;
 		if keypress==VK_ESCAPE then
@@ -1499,7 +1497,7 @@ function Game_SMap()         --场景处理主函数
     end
 
     local x,y;
-    local keypress = controlKey(true);
+    local keypress = lib.GetKey();
     local direct=-1;
     if keypress ~= -1 then
 		JY.MyTick=0;
@@ -2029,10 +2027,10 @@ function GetRGB(color)      --分离颜色的RGB分量
 end
 
 --等待键盘输入
-function WaitKey(allowEditor)       --等待键盘输入
+function WaitKey()       --等待键盘输入
     local keyPress=-1;
     while true do
-		keyPress=controlKey(allowEditor);
+		keyPress=lib.GetKey();
 		if keyPress ~=-1 then
 	         break;
 	    end
@@ -2208,7 +2206,11 @@ function ShowScreen(flag)              --刷新屏幕显示
 		    flag=0;
 		end
 	    local base = JY.Status ~= GAME_START and JY.Base
-        lib.ShowSurface(flag, base and base["人X"], base and base["人Y"]);
+        if base and not RemakeEnabled() then
+            lib.ShowSurface(flag,base["人X"],base["人Y"],base["船X"],base["船Y"])
+        else
+            lib.ShowSurface(flag,base and base["人X"],base and base["人Y"])
+        end
     end
 end
 
@@ -2241,7 +2243,7 @@ end
 --         >0 选中的菜单项(1表示第一项)
 --         <0 选中的菜单项，调用函数要求退出父菜单，这个用于退出多层菜单
 
-function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,selectColor,allowEditor)     --通用菜单函数
+function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,selectColor)     --通用菜单函数
     local w=0;
     local h=0;   --边框的宽高
     local i=0;
@@ -2319,8 +2321,7 @@ function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,se
 
 	    end
 	    ShowScreen();
-		keyPress=waitMenuKey(allowEditor);
-        if keyPress==EDITOR_KEY then break end
+		keyPress=waitMenuKey();
 		if keyPress==VK_ESCAPE then                  --Esc 退出
 		    if isEsc==1 then
 		        break;
@@ -5023,7 +5024,7 @@ function War_Manual()        --手动战斗
 	while true do
 	    WAR.ShowHead=1;          --显示头像
 	    r=War_Manual_Sub();  --手动战斗菜单
-        if r~=0 and math.abs(r)~=1 then  --移动或修改属性后重新生成菜单
+        if r~=0 and math.abs(r)~=1 then  --移动后重新生成菜单
 		    break;
 		end
 	end
@@ -5069,7 +5070,7 @@ function War_Manual_Sub()                --手动战斗菜单
 
     lib.GetKey();
     Cls();
-    return ShowMenu(menu,10,0,CC.MainMenuX,CC.MainMenuY,0,0,1,0,CC.DefaultFont,C_ORANGE,C_WHITE,true);
+    return ShowMenu(menu,10,0,CC.MainMenuX,CC.MainMenuY,0,0,1,0,CC.DefaultFont,C_ORANGE,C_WHITE);
 
 end
 

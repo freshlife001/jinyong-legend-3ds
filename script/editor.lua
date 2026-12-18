@@ -19,24 +19,13 @@ local function wallet()
 end
 
 local function recover(team)
-    local defeated={}
-    if JY.Status==GAME_WMAP then
-        for i=0,WAR.PersonNum-1 do
-            local unit=WAR.Person[i]
-            if unit["我方"] and unit["死亡"] then defeated[unit["人物编号"]]=true end
-        end
-    end
-    local count=0
     for _,id in ipairs(team) do
-        if not defeated[id] then
-            local p=JY.Person[id]
-            p["生命"],p["内力"]=p["生命最大值"],p["内力最大值"]
-            p["体力"]=CC.PersonAttribMax["体力"]
-            p["受伤程度"],p["中毒程度"]=0,0
-            count=count+1
-        end
+        local p=JY.Person[id]
+        p["生命"],p["内力"]=p["生命最大值"],p["内力最大值"]
+        p["体力"]=CC.PersonAttribMax["体力"]
+        p["受伤程度"],p["中毒程度"]=0,0
     end
-    return count
+    return #team
 end
 
 local function run()
@@ -45,9 +34,6 @@ local function run()
         local id=JY.Base["队伍"..i]
         if id>=0 and JY.Person[id] then
             team[#team+1]=id
-            if JY.Status==GAME_WMAP and id==WAR.Person[WAR.CurID]["人物编号"] then
-                member=#team
-            end
         end
     end
     if #team==0 then return end
@@ -110,7 +96,6 @@ local function run()
             line(24,"全队恢复","title")
             line(66,"补满生命、内力和体力")
             line(95,"治愈受伤，解除中毒")
-            if JY.Status==GAME_WMAP then line(124,"已退场的队员除外") end
             button(22,180,"取消","list")
             button(126,180,"确认恢复","restore","red")
         elseif screen=="money" then
@@ -176,6 +161,7 @@ local function run()
 end
 
 return function()
+    if JY.Status~=GAME_MMAP then return end
     run()
     lib.EditorPanel() -- 还原原来的地图缩放、位置和显示状态。
 end

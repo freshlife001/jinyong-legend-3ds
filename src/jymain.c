@@ -223,7 +223,7 @@ int main(int argc, char *argv[])
         ExitGame();
         if (!restartRequested) break;
 #ifdef __3DS__
-        SetMapPosition(-1, -1);
+        SetMapPosition(-1, -1, -1, -1);
 #endif
         JY_PlayMIDI("");
         JY_SetClip(0, 0, 0, 0);

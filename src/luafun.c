@@ -128,7 +128,8 @@ int HAPI_ShowSurface(lua_State *pL)
 #ifdef __3DS__
     if (lua_gettop(pL) >= 3)
         SetMapPosition(lua_isnumber(pL,2) ? lua_tointeger(pL,2) : -1,
-                       lua_isnumber(pL,3) ? lua_tointeger(pL,3) : -1);
+                       lua_isnumber(pL,3) ? lua_tointeger(pL,3) : -1,
+                       luaL_optinteger(pL,4,-1), luaL_optinteger(pL,5,-1));
 #endif
     JY_ShowSurface(flag);
 	return 0;
@@ -332,10 +333,10 @@ int HAPI_DrawMMap(lua_State *pL)
 	int y=(int)lua_tonumber(pL,2);
 	int mypic=(int)lua_tonumber(pL,3);	
 
-    BuildingType boat = {lua_tointeger(pL,4), lua_tointeger(pL,5), lua_tointeger(pL,6)};
+    BuildingType boat = {luaL_optinteger(pL,4,-1), luaL_optinteger(pL,5,-1), lua_tointeger(pL,6)};
     JY_DrawMMap(x,y,mypic,boat.num > 0 ? &boat : NULL);
 #ifdef __3DS__
-    SetMapPosition(x, y);
+    SetMapPosition(x, y, boat.x, boat.y);
 #endif
 	return 0;
 }
@@ -353,6 +354,9 @@ int HAPI_GetMMap(lua_State *pL)
 
 int HAPI_UnloadMMap(lua_State *pL)
 {
+#ifdef __3DS__
+    EnableBottomEditor(false);
+#endif
     JY_UnloadMMap();
 	return 0;
 }
