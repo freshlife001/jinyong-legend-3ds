@@ -1,11 +1,19 @@
 本版安装 jinyong-legend-3ds.cia 后即可运行。脚本、地图、字体和声音已内置，首次启动无需复制资源到 SD 卡。
-构建命令：make cia（需要 devkitARM、3DS portlibs、Lua 5.1、Python 3 和 makerom）。
+运行 make package 可一次打包原版和《苍龙逐日》。仅打包原版用 make cia，仅打包《苍龙逐日》用 make clzr-cia。
+每版同时生成 .cia 安装包、.3ds 和 .cci 卡带镜像。两种镜像内容相同，按模拟器支持的扩展名任选其一。
+输出位于工程根目录，带版本号的文件位于 build/v<版本号>/，版本号取自 config.lua 的 CONFIG.Version。
+构建需要 devkitARM、3DS portlibs、Lua 5.1、Python 3 和 makerom。可用 MAKEROM 指定工具路径。
 
-苍龙逐日独立版：游戏资源在本仓库 mods/clzr/，与原版共用 3DS 引擎。安装 Pillow、FluidSynth 和 FFmpeg 后运行 make clzr-cia。
-输出 canglong-zhuri-3ds.cia，Title ID 为 0004000000198600，有三个独立存档槽。原版仍用 make cia，Title ID 为 0004000000198500。
+苍龙逐日独立版：游戏资源在本仓库 mods/clzr/，与原版共用 3DS 引擎。打包此版还需安装 Pillow、FluidSynth 和 FFmpeg。
+苍龙版文件名以 canglong-zhuri-3ds 开头，Title ID 为 0004000000198600，有三个独立存档槽。原版文件名以 jinyong-legend-3ds 开头，Title ID 为 0004000000198500。
 苍龙版优先使用标题存档；若系统无法打开该归档，将使用 SD 卡 /3ds/canglong-zhuri-saves/。实际使用的路径及挂载结果记录在 /3ds/jinyong-legend/logs/game.log。
 
 Lua 源码和对白文本使用 UTF-8，打包时自动转换为 3DS 引擎使用的 GBK。
+
+音频兼容性（原版和苍龙逐日）
+  真机沿用 CSND。Citra 建议使用 HLE 音频模式，识别成功后自动启用 NDSP，无需额外安装 DSP 固件。
+  Citra 2018 使用默认虚拟 SD 卡目录时也可识别。无法识别模拟器或 NDSP 初始化失败时，游戏回退到 CSND。
+  排查无声时，可在虚拟 SD 卡的 /3ds/jinyong-legend/logs/game.log 中查看最近的 [AUDIO] 记录，确认使用 Citra NDSP 或 CSND。
 
 下屏地图与修改器（原版和苍龙逐日）
   启动和重启游戏时地图默认收起。点“打开地图”可查看当前位置，点“关闭地图”后移动不再触发地图重绘。

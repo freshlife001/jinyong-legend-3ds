@@ -1,6 +1,7 @@
 build/
 *.o
 *.3ds
+*.cci
 *.3dsx
 *.smdh
 *.cia

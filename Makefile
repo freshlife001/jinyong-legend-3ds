@@ -142,7 +142,9 @@ endif
 #---------------------------------------------------------------------------------
 all: $(BUILD)
 
-.PHONY: clzr-cia clzr-engine
+.PHONY: package cia clzr-cia clzr-engine
+package: cia clzr-cia
+
 clzr-cia:
 	@$(MAKE) --no-print-directory EDITION=clzr clzr-engine
 	@python3 tools/build_clzr.py
@@ -162,7 +164,8 @@ $(BUILD):
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).cia $(TARGET)-strip.elf
+	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).cia $(TARGET).3ds $(TARGET).cci $(TARGET)-strip.elf
+	@rm -f canglong-zhuri-3ds.cia canglong-zhuri-3ds.3ds canglong-zhuri-3ds.cci
 
 
 #---------------------------------------------------------------------------------
@@ -170,8 +173,7 @@ $(TARGET)-strip.elf: $(BUILD)
 	@$(STRIP) $(TARGET).elf -o $(TARGET)-strip.elf
 #---------------------------------------------------------------------------------
 cia: $(TARGET)-strip.elf
-	@makerom -f cia -o $(TARGET).cia -elf $(TARGET)-strip.elf -rsf meta/jy.rsf -icon meta/logo.bin -banner meta/banner.bin -exefslogo -target t
-	@echo "built ... cia"
+	@python3 tools/package_3ds.py "$<"
 #---------------------------------------------------------------------------------
 else
 

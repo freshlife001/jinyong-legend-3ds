@@ -2,12 +2,16 @@
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import os
 import shutil
 import struct
 import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
+
+if __package__:
+    from .package_3ds import package
+else:
+    from package_3ds import package
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / "mods/clzr"
@@ -220,13 +224,7 @@ def main():
         for old, new in (("Jinyong For 3DS", "Canglong"), ("CTR-P-JYQX", "CTR-P-CLZR"),
                          ("0x1985", "0x1986"), ("build/romfs", str(rom))):
             rsf = replace_once(rsf, old, new)
-        (work / "title.rsf").write_text(rsf)
-        cia = work / "canglong-zhuri-3ds.cia"
-        subprocess.run([os.environ.get("MAKEROM", "makerom"), "-f", "cia", "-o", str(cia),
-                        "-elf", str(BUILD / "engine.elf"), "-rsf", str(work / "title.rsf"),
-                        "-icon", str(work / "icon.bin"), "-banner", str(ROOT / "meta/banner.bin"),
-                        "-exefslogo", "-target", "t"], check=True)
-        cia.replace(ROOT / cia.name)
+        package("canglong-zhuri-3ds", BUILD / "engine.elf", rsf, work / "icon.bin")
 
 
 if __name__ == "__main__":
