@@ -442,7 +442,7 @@ SDL_Surface* CreatePicSurface32(unsigned char *data, int w,int h,int datalong)
         free(data32);
         return NULL;
 	}
-	ps2=SDL_DisplayFormat(ps1);   // 把32位表面改为当前表面
+	ps2=SDL_ConvertSurface(ps1, g_Surface->format, SDL_SWSURFACE);   // 把32位表面改为当前表面
 	if(ps2==NULL){
 		JY_Error("CreatePicSurface32: cannot create SDL_Surface ps2!\n");
 	}

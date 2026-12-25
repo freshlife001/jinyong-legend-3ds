@@ -191,48 +191,19 @@ FILE* openFile(const char* fn, const char* mode)
 
 static bool loadSFX(FSOUND_SAMPLE *sample, const char *filename)
 {
-	WAVInfo_t wave = WAV_Open(filename);
-	if (!wave) return false;
+    WAVInfo_t wave = WAV_OpenReader(filename);
+    if (!wave) return false;
 
-	int channels = WAV_Channels(wave);
-	int bits = WAV_BitsPerSample(wave);
-	long sampleRate = WAV_SampleFreq(wave);
-	if (channels <= 0 || (bits != 8 && bits != 16) || sampleRate <= 0) {
-		WAV_Free(wave);
-		return false;
-	}
-
-	long sampleCount;
-	u8 *data = WAV_TakeData(wave, &sampleCount);
-	WAV_Free(wave);
-	if (!data) return false;
-	if (sampleCount < channels || sampleCount % channels != 0) {
-		free(data);
-		return false;
-	}
-
-	// WAV_TakeData counts interleaved samples. Keep one sample per frame.
-	size_t frames = sampleCount / channels;
-	size_t bytesPerSample = bits / 8;
-	u32 size = frames * bytesPerSample;
-	u8 *mono = linearMemAlign(size, 0x80);
-	if (!mono) {
-		free(data);
-		return false;
-	}
-
-	if (channels == 1) {
-		memcpy(mono, data, size);
-	} else if (bits == 8) {
-		for (size_t frame = 0; frame < frames; frame++)
-			mono[frame] = data[frame * channels];
-	} else {
-		u16 *output = (u16 *)mono;
-		const u16 *input = (const u16 *)data;
-		for (size_t frame = 0; frame < frames; frame++)
-			output[frame] = input[frame * channels];
-	}
-	free(data);
+    int bits = WAV_BitsPerSample(wave);
+    long sampleRate = WAV_SampleFreq(wave);
+    u32 size = WAV_MonoBytes(wave);
+    u8 *mono = linearMemAlign(size, 0x80);
+    bool loaded = mono && WAV_ReadMono(wave, mono, size);
+    WAV_Free(wave);
+    if (!loaded) {
+        if (mono) linearFree(mono);
+        return false;
+    }
 
     if (backend == AudioNdsp) {
         Result rc = DSP_FlushDataCache(mono, size);

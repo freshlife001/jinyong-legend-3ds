@@ -8,10 +8,16 @@ end
 function ShowMenu(items,...)
     if items[1][1]=="重新开始" then
         secondBoot = hasSave(1)
+        assert(items[3][1]=="问题反馈" and items[3][2])
+        -- 进反馈页、按 B 返回，再上移一项。分别应选中新游戏和读档。
+        keys = {VK_DOWN,VK_RETURN,VK_ESCAPE,VK_UP,VK_RETURN}
         if secondBoot then
             assert(items[2][3]==1)
-            keys = {VK_DOWN,VK_RETURN}
+            table.insert(keys,1,VK_DOWN)
         end
+        local result = originalMenu(items,...)
+        assert(#keys==0 and result==(secondBoot and 2 or 1))
+        return result
     end
     return originalMenu(items,...)
 end

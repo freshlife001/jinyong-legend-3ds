@@ -211,7 +211,14 @@ int main(int argc, char *argv[])
     diagnosticsLog("BOOT", "Lua configuration loaded");
     InitSDL();           //初始化SDL
 
-	InitGame();          //初始化游戏数据
+    if (InitGame() != 0) {
+        JY_Error("Cannot create game screen: %s", SDL_GetError());
+        lua_close(pL_main);
+        if (nativeSave) archiveUnmount("save");
+        ExitSDL();
+        romfsExit();
+        return 1;
+    }
 
 	LoadMB(HZMB_FILE);  //加载汉字字符集转换码表
  

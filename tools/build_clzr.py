@@ -169,6 +169,8 @@ def stage(rom, work):
         (rom / name).mkdir(parents=True)
     shutil.copyfile(ROOT / "hzmb.dat", rom / "hzmb.dat")
     shutil.copyfile(ROOT / "font/simsun.ttf", rom / "font/simsun.ttf")
+    for name in ("feedback-bilibili.png", "feedback-xiaohongshu.png"):
+        shutil.copyfile(ROOT / "pic" / name, rom / "pic" / name)
     data = MOD / "data"
     for pattern in ("*.002", "mmap.*", "eft.*", "thing.*", "hdgrp.*", "warfld.*",
                     "war.sta", "sdx", "smp", "wdx", "wmp"):

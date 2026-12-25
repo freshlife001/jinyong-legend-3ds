@@ -21,7 +21,8 @@ enum MapZoom { Native, TwoThirds, HalfSize, OneThird, Overview };
 enum ButtonStyle { Jade, Cinnabar, Disabled };
 // Number of half source pixels per screen pixel at each cropped zoom level.
 #ifdef JY_CLZR
-static const char *const zoomMaps[] = {
+static SDL_Surface *levels[Overview];
+static const char *const zoomMaps[Overview] = {
     "romfs:/pic/world.png", "romfs:/pic/world-640.png",
     "romfs:/pic/world-480.png", "romfs:/pic/world-320.png"
 };
@@ -155,15 +156,7 @@ bool PollBottomTouch(void)
     else if (action == ZoomInAction || action == ZoomOutAction) {
         enum MapZoom next = zoom + (action == ZoomInAction ? -1 : 1);
 #ifdef JY_CLZR
-        if (next != Overview) {
-            SDL_Surface *map = IMG_Load(zoomMaps[next]);
-            if (!map) {
-                JY_Error("Cannot load %s: %s", zoomMaps[next], SDL_GetError());
-                return false;
-            }
-            SDL_FreeSurface(detail);
-            detail = map;
-        }
+        if (next != Overview) detail = levels[next];
 #endif
         zoom = next;
         centerView = true;
@@ -246,7 +239,22 @@ void InitBottomMap(void)
     buttons = LoadBottomImage(bottom_buttons_png, bottom_buttons_png_size, "buttons");
 #ifdef JY_CLZR
     overview = IMG_Load("romfs:/pic/overview.png");
-    detail = IMG_Load(zoomMaps[Native]);
+    // Decode before gameplay fragments the heap. All four opaque maps fit
+    // in less space as RGB565 than the largest RGBA image alone.
+    for (int i = Native; i < Overview; ++i) {
+        image = IMG_Load(zoomMaps[i]);
+        if (image) levels[i] = SDL_ConvertSurface(image, frame->format, SDL_SWSURFACE);
+        SDL_FreeSurface(image);
+        if (!levels[i]) {
+            JY_Error("Cannot prepare %s: %s", zoomMaps[i], SDL_GetError());
+            for (int j = 0; j < i; ++j) {
+                SDL_FreeSurface(levels[j]);
+                levels[j] = NULL;
+            }
+            break;
+        }
+    }
+    detail = levels[Native];
 #else
     overview = LoadBottomImage(map_overview_png, map_overview_png_size, "map overview");
     detail = LoadBottomImage(map_detail_png, map_detail_png_size, "detail map");
@@ -263,7 +271,7 @@ void InitBottomMap(void)
     }
 #endif
     dirty = RedrawAll;
-    gfxSetScreenFormat(GFX_BOTTOM, GSP_RGB565_OES);
+
 }
 
 void FreeBottomMap(void)
@@ -272,7 +280,14 @@ void FreeBottomMap(void)
     SDL_FreeSurface(background);
     SDL_FreeSurface(buttons);
     SDL_FreeSurface(overview);
+#ifdef JY_CLZR
+    for (int i = Native; i < Overview; ++i) {
+        SDL_FreeSurface(levels[i]);
+        levels[i] = NULL;
+    }
+#else
     SDL_FreeSurface(detail);
+#endif
     SDL_FreeSurface(scaledMap);
     frame = background = buttons = overview = detail = scaledMap = NULL;
 }

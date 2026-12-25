@@ -186,6 +186,47 @@ local function waitMenuKey()
     return key;
 end
 
+local function drawTitleScreen()
+    Cls()
+    DrawString(12,CC.ScreenH-24,"v"..CONFIG.Version,RGB(255,222,151),16)
+end
+
+-- 两个码均按原始像素绘制，保留四格白边，避免缩放影响扫码。
+local function showFeedback()
+    local gold, rule = RGB(255,222,151), RGB(143,118,72)
+    local ink = RGB(16,37,40)
+    lib.FillColor(0,0,0,0,ink)
+    DrawBox_1(4,4,395,235,rule)
+    DrawString(164,8,"问题反馈",gold,18)
+    for _,x in ipairs({148,251}) do
+        local edge = x < 200 and 30 or 369
+        lib.DrawRect(edge,17,x,17,rule)
+        for dy=-3,3 do
+            local r=3-math.abs(dy)
+            lib.DrawRect(x-r,17+dy,x+r,17+dy,gold)
+        end
+    end
+
+    local function account(x,file,label,number,color)
+        lib.DrawRect(x-2,32,x+149,183,rule)
+        lib.LoadPicture(CONFIG.PicturePath .. file,x,34)
+        DrawString(x,188,label,color,16)
+        DrawString(x+148-#number*8,188,number,C_WHITE,16)
+    end
+    account(30,"feedback-bilibili.png","B站","UID 175432930",RGB(112,216,255))
+    account(222,"feedback-xiaohongshu.png","小红书","2954547825",RGB(255,137,128))
+    lib.DrawRect(30,209,369,209,rule)
+    DrawString(30,214,"扫码关注后，私信反馈问题",gold,16)
+    DrawString(322,214,"B 返回",C_WHITE,16)
+    ShowScreen()
+
+    repeat
+        local key=WaitKey()
+    until key==VK_ESCAPE or key==VK_RETURN or key==VK_SPACE
+    drawTitleScreen()
+    return 0
+end
+
 function JY_Main_sub()        --真正的游戏主程序入口
     IncludeFile();         --导入其他模块
     SetGlobalConst();    --设置全程变量CC, 程序使用的常量
@@ -217,18 +258,26 @@ function JY_Main_sub()        --真正的游戏主程序入口
 
     lib.PlayMPEG(CONFIG.DataPath .. "start.mpg",VK_ESCAPE);
 
-	Cls();
+    drawTitleScreen()
 
     PlayMIDI(16);
 	lib.ShowSlow(50,0);
 
-	local menu={  {"重新开始",nil,1},
-	              {"载入进度",nil,1},
-	              {"离开游戏",nil,1}  };
-	local menux=(CC.ScreenW-4*CC.StartMenuFontSize-2*CC.MenuBorderPixel)/2
-
-	if not (hasSave(1) or hasSave(2) or hasSave(3)) then menu[2][3] = 0 end
-	local menuReturn=ShowMenu(menu,3,0,menux,CC.StartMenuY,0,0,0,0,CC.StartMenuFontSize,C_STARTMENU, C_RED)
+    local menu={
+        {"重新开始",nil,1},
+        {"载入进度",nil,1},
+        {"问题反馈",showFeedback,1},
+        {"离开游戏",nil,1},
+    }
+    local menux=(CC.ScreenW-4*CC.StartMenuFontSize-2*CC.MenuBorderPixel)/2
+    local menuY=CC.StartMenuY
+    if hasSave(1) or hasSave(2) or hasSave(3) then
+        -- 四项同时显示时，给最后一行留足高度。
+        menuY=CC.ScreenH-#menu*(CC.StartMenuFontSize+CC.RowPixel)-CC.MenuBorderPixel
+    else
+        menu[2][3]=0
+    end
+    local menuReturn=ShowMenu(menu,#menu,0,menux,menuY,0,0,0,0,CC.StartMenuFontSize,C_STARTMENU,C_RED)
 
     if menuReturn == 1 then        --重新开始游戏
 		Cls();
@@ -273,7 +322,7 @@ function JY_Main_sub()        --真正的游戏主程序入口
 		ShowScreen();
 		JY.Status=GAME_FIRSTMMAP;
 
-	elseif menuReturn == 3 then
+	elseif menuReturn == 4 then
         return ;
 	end
 	lib.LoadPicture("",0,0);

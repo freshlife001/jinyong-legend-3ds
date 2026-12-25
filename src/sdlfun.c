@@ -30,6 +30,7 @@ extern int g_EnableSound;
 extern int g_MusicVolume;
 extern int g_SoundVolume;
 
+#ifndef __3DS__
 //过滤ESC、RETURN、SPACE键，使他们按下后不能重复。
 static int KeyFilter(const SDL_Event *event)
 {
@@ -97,10 +98,38 @@ static int KeyFilter(const SDL_Event *event)
 
     return r;
 }
-#ifdef __3DS__
+#else
 static aptHookCookie lifecycleHook;
 static bool redrawOnReturn;
 static bool audioSuspended;
+
+// SDL's 3DS driver queues a C3D transfer even for SDL_UpdateRects. A second
+// flip can hit svcBreak in gxCmdQueueClear. Keep SDL for software blits only.
+enum { TopWidth = 400, TopHeight = 240 };
+static SDL_Surface *scaledTop;
+
+static void PresentTop(void)
+{
+    if (!aptIsActive() || !gspHasGpuRight()) return;
+    SDL_Surface *source = g_Surface;
+    if (scaledTop) {
+        if (SDL_SoftStretch(source, NULL, scaledTop, NULL) < 0) return;
+        source = scaledTop;
+    }
+    u16 *pixels = (u16 *)gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+    if (!pixels) return;
+
+    // Both buffers must contain a complete frame, including unchanged regions.
+    for (int x = 0; x < TopWidth; ++x) {
+        u16 *dst = pixels + (x + 1) * TopHeight;
+        const u8 *row = source->pixels;
+        for (int y = 0; y < TopHeight; ++y, row += source->pitch)
+            *--dst = ((const u16 *)row)[x];
+    }
+    GSPGPU_FlushDataCache(pixels, TopWidth * TopHeight * sizeof(*pixels));
+    gfxScreenSwapBuffers(GFX_TOP, false);
+    gspWaitForVBlank();
+}
 
 static void OnAppletEvent(APT_HookType event, void *unused)
 {
@@ -125,7 +154,7 @@ static void ServiceApplet(void)
         ResetBottomTouch();
         if (audioSuspended) soundResume();
         audioSuspended = false;
-        SDL_UpdateRect(g_Surface, 0, 0, 0, 0);
+        PresentTop();
         DrawBottomMap(true);
     }
 }
@@ -136,19 +165,28 @@ int InitSDL(void)
 {
 	int r;
 	int i;
-	char tmpstr[255];
-   
-	r=SDL_Init(SDL_INIT_VIDEO);
+#ifdef __3DS__
+    r = SDL_Init(0);
+#else
+    char tmpstr[255];
+    r = SDL_Init(SDL_INIT_VIDEO);
+#endif
     if( r < 0 ) {
         JY_Error(
                 "Couldn't initialize SDL: %s\n", SDL_GetError());
         exit(1);
     }
 
+#ifdef __3DS__
+    gfxInit(GSP_RGB565_OES, GSP_RGB565_OES, false);
+    JY_Debug("Video Driver: RGB565 framebuffer");
+#else
+    SDL_SetEventFilter(KeyFilter);
     SDL_VideoDriverName(tmpstr, 255);
 	JY_Debug("Video Driver: %s\n",tmpstr);
 	
 	SDL_ShowCursor(SDL_DISABLE);
+#endif
 
     InitFont();  //初始化
     
@@ -168,8 +206,6 @@ int InitSDL(void)
     for(i=0;i<WAVNUM;i++)
          WavChunk[i]=NULL;
 
-    SDL_SetEventFilter(KeyFilter);
-
     return 0;
 }
 
@@ -179,7 +215,7 @@ int ExitSDL(void)
 	int i;
 
 #ifdef __3DS__
-    aptUnhook(&lifecycleHook);
+    if (lifecycleHook.callback) aptUnhook(&lifecycleHook);
     FreeBottomMap();
 #endif
     ExitFont();
@@ -197,6 +233,11 @@ int ExitSDL(void)
 	Mix_CloseAudio();
 
     JY_LoadPicture("",0,0);    // 释放可能加载的图片表面
+#ifdef __3DS__
+    SDL_FreeSurface(scaledTop);
+    SDL_FreeSurface(g_Surface);
+    gfxExit();
+#endif
     SDL_Quit();
     return 0;
 }
@@ -222,20 +263,17 @@ int InitGame(void)
 		h=g_ScreenW;
 	}
 
-	/*
-
-    if(g_FullScreen==0)
-        g_Surface=SDL_SetVideoMode(w,h, 0, SDL_SWSURFACE);
-	else
-	    g_Surface=SDL_SetVideoMode(w, h, g_ScreenBpp, SDL_HWSURFACE|SDL_DOUBLEBUF|SDL_FULLSCREEN);
-
-
-	*/
-	
-	g_Surface=SDL_SetVideoMode(w,h, g_ScreenBpp, SDL_SWSURFACE | SDL_TOPSCR);
-	
-	if(g_Surface==NULL)
-		JY_Error("Cannot set video mode");
+#ifdef __3DS__
+    g_Surface = SDL_CreateRGBSurface(SDL_SWSURFACE, w, h, 16, 0xf800, 0x07e0, 0x001f, 0);
+    if (w != TopWidth || h != TopHeight) {
+        scaledTop = SDL_CreateRGBSurface(SDL_SWSURFACE, TopWidth, TopHeight, 16,
+                                          0xf800, 0x07e0, 0x001f, 0);
+        if (!scaledTop) return 1;
+    }
+#else
+    g_Surface = SDL_SetVideoMode(w, h, g_ScreenBpp, SDL_SWSURFACE);
+#endif
+    if (!g_Surface) return 1;
 
 #ifdef __3DS__
     InitBottomMap();
@@ -295,21 +333,21 @@ int JY_LoadPicture(const char* str,int x,int y)
 		return 0;
 	}
 	
-    if(strcmp(str,filename)!=0){ // 与以前文件名不同，则释放原来表面，加载新表面
+    if(!pic || strcmp(str,filename)!=0){ // 与以前文件名不同，则释放原来表面，加载新表面
         if(pic){
 		    SDL_FreeSurface(pic);
             pic=NULL;
         }
         tmppic = IMG_Load(str);
         if(tmppic){
-		    pic=SDL_DisplayFormat(tmppic);   // 改为当前表面的像素格式
+		    pic=SDL_ConvertSurface(tmppic, g_Surface->format, SDL_SWSURFACE);   // 改为当前表面的像素格式
  		    SDL_FreeSurface(tmppic);
-			if(g_Rotate==1){
+			if(pic && g_Rotate==1){
                 tmppic=RotateSurface(pic);
  		        SDL_FreeSurface(pic);
                 pic=tmppic;
 			}
-            strcpy(filename,str);
+            if (pic) snprintf(filename, sizeof(filename), "%s", str);
         }
 	}
 
@@ -350,7 +388,8 @@ int JY_ShowSurface(int flag)
 #ifdef __3DS__
     ServiceApplet();
     DrawBottomMap(false);
-#endif
+    if (flag != 1 || currentRect > 0) PresentTop();
+#else
 	if(flag==1){
 		if(currentRect>0){
 			SDL_UpdateRects(g_Surface,currentRect,ClipRect);
@@ -359,6 +398,7 @@ int JY_ShowSurface(int flag)
 	else{
         SDL_UpdateRect(g_Surface,0,0,0,0);
 	}
+#endif
 	return 0;
 }
 
@@ -595,8 +635,9 @@ static int Get3DSKey(void)
 // 得到前面按下的字符
 int JY_GetKey()
 {
+    int keyPress=-1;
+#ifndef __3DS__
     SDL_Event event;
-	int keyPress=-1;
     while(SDL_PollEvent(&event)){   
 		switch(event.type){   
         case SDL_KEYDOWN:  
@@ -611,15 +652,15 @@ int JY_GetKey()
             break;
         }
 	}
-#ifdef __3DS__
-    // The 3DS SDL event pump scans HID without translating buttons to keys.
+#else
     ServiceApplet();
+    hidScanInput();
     bool wasConfirming = BottomConfirming();
     restartRequested = PollBottomTouch();
     while (BottomConfirming()) {
         SDL_Delay(16);
-        SDL_PumpEvents();
         ServiceApplet();
+        hidScanInput();
         restartRequested = PollBottomTouch();
         wasConfirming = true;
     }
@@ -904,7 +945,8 @@ int BlitSurface(SDL_Surface* lps, int x, int y ,int flag,int value)
     	    tmps=SDL_CreateRGBSurface(SDL_SWSURFACE,lps->w,lps->h,bpp,
 		                          lps->format->Rmask,lps->format->Gmask,lps->format->Bmask,0);
 
-		    SDL_FillRect(tmps,NULL,color);
+		    if (!tmps) return 1;
+            SDL_FillRect(tmps,NULL,color);
 	        SDL_SetColorKey(tmps,SDL_SRCCOLORKEY ,color);
             SDL_BlitSurface(lps,NULL,tmps,NULL);
             SDL_LockSurface(tmps);
@@ -1015,6 +1057,7 @@ int JY_Background(int x1,int y1,int x2,int y2,int Bright)
 
 
  
+    if (!lps1) return 0;
     SDL_FillRect(lps1,NULL,0);
 
     SDL_SetAlpha(lps1,SDL_SRCALPHA,(Uint8)Bright);

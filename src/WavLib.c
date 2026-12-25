@@ -49,6 +49,7 @@ struct WAVInfo {
   long        CueCount,Elements;
   wavcuepoint_t *CueList,*CueEnd,*CueIterator;
   void       *RawData;
+  FILE       *reader;
 };
 
 
@@ -81,10 +82,8 @@ WAVInfo_t WAV_New(int Bits,int Channels,int SampleRate) {
 }
 
 
-/*WAV_Open*/
-/* Read a .WAV file
- */
-WAVInfo_t WAV_Open(const char *File) {
+/* Keep the file open until WAV_Free, without staging the entire PCM stream. */
+WAVInfo_t WAV_OpenReader(const char *File) {
   struct WAVInfo *W;
   FILE  *f;
 
@@ -117,11 +116,7 @@ WAVInfo_t WAV_Open(const char *File) {
       header->datalen % (header->channels * (header->wBitsPerSample / 8)) != 0)
     goto failed;
 
-  W->RawData = malloc(header->datalen);
-  if (!W->RawData || fread(W->RawData, 1, header->datalen, f) != (size_t)header->datalen)
-    goto failed;
-
-  fclose(f);
+  W->reader = f;
   return W;
 
 failed:
@@ -130,22 +125,40 @@ failed:
   return NULL;
 }
 
-/* Convert in place and transfer ownership of the samples to the caller. */
-void *WAV_TakeData(WAVInfo_t W, long *elements) {
-  void *data = W->RawData;
-  if (!data) return NULL;
+long WAV_MonoBytes(WAVInfo_t W) {
+  return W->WAVHead.datalen / W->WAVHead.channels;
+}
 
-  if (W->WAVHead.wBitsPerSample == 8) {
-    unsigned char *samples = data;
-    *elements = W->WAVHead.datalen;
-    for (long i = 0; i < *elements; i++) samples[i] ^= 0x80;
-  } else {
-    short *samples = data;
-    *elements = W->WAVHead.datalen / sizeof(*samples);
-    for (long i = 0; i < *elements; i++) FixEndianS(&samples[i]);
+/* Keep the first channel, converting unsigned PCM8 to signed PCM8. Read
+ * whole frames so that the final, shorter block needs no special handling. */
+int WAV_ReadMono(WAVInfo_t W, void *output, size_t capacity) {
+  unsigned char block[4096];
+  unsigned char *dst = output;
+  size_t sample = W->WAVHead.wBitsPerSample / 8;
+  size_t stride = W->WAVHead.channels * sample;
+  size_t remaining = W->WAVHead.datalen / stride;
+  if (!W->reader || !dst || stride > sizeof(block) || capacity < remaining * sample)
+    return 0;
+
+  while (remaining) {
+    size_t count = sizeof(block) / stride;
+    if (count > remaining) count = remaining;
+    if (fread(block, stride, count, W->reader) != count) return 0;
+    for (size_t i = 0; i < count; ++i) {
+      const unsigned char *src = block + i * stride;
+      if (sample == 1) {
+        *dst++ = *src ^ 0x80;
+      } else {
+        short value;
+        memcpy(&value, src, sizeof(value));
+        FixEndianS(&value);
+        memcpy(dst, &value, sizeof(value));
+        dst += sizeof(value);
+      }
+    }
+    remaining -= count;
   }
-  W->RawData = NULL;
-  return data;
+  return 1;
 }
 
 /*WAV_AddCuePoint*/
@@ -353,6 +366,7 @@ void WAV_Free(WAVInfo_t W) {
     free(d);
   }
   
+  if (W->reader) fclose(W->reader);
   free(W->RawData);
   free(W);
 }
