@@ -2,8 +2,8 @@
 
 ## Game assets
 
-A 3DS build takes game art, sound, maps and dialogue from these two files, which
-you supply:
+Game art, sound, maps and dialogue are not in git. A 3DS build needs these two
+files, which you supply:
 
 ```
 assets/jinyong-legend-dos.zip       the DOS game's files and the port's extras

@@ -11,5 +11,17 @@ games/
 __pycache__/
 发布视频/
 
-# The asset zips that 3DS builds are made from.
+# Game assets. Not tracked: supply the two zips in assets/ to build for 3DS.
 assets/
+data/
+sound/
+mods/
+/pic/*.png
+!/pic/feedback-*.png
+font/simsun.ttf
+meta/banner.png
+meta/banner.bin
+meta/jy.wav
+script/oldtalk.grp
+script/oldtalk.idx
+script/old_talk.lua

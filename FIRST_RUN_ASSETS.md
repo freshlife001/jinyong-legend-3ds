@@ -87,7 +87,7 @@ the `game/` folder copied from it and a zip of that folder.
 
 ## Git and releases
 
-The assets are still tracked, though no build reads them. When checked on
+The assets are no longer tracked, but remain in git history. When checked on
 2026-12-28, the 1.0.0 and 1.0.1 releases and the 1.1.0 draft on GitHub contained
 the full assets; nothing was changed there.
 
