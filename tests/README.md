@@ -6,6 +6,10 @@
 # 看编号和中文剧情名
 python3 tools/test_fox_walk.py --list
 
+# 用打包后的 GBK 脚本检查两版菜单、六种对白位置、物品和人物状态的边界
+python3 tools/test_game.py --layout
+lua5.4 tests/editor.lua
+
 # 本机 Lua 5.4 检查两版全部场景，再跑所有已登记路线，默认按逻辑核心数并发
 python3 tools/test_fox_walk.py --host
 # 指定多条路线。-j 1 可以串行运行

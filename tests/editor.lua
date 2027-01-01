@@ -10,6 +10,15 @@ local function tap(...)
     local closed=false
     lib.EditorPanel=function(rows)
         if not rows then closed=true; return end
+        for _,row in ipairs(rows) do
+            local x,y,w,h=table.unpack(row,1,4)
+            assert(x>=0 and y>=0 and x+w<=320 and y+h<=240,row[6])
+            -- 下屏 DrawControl 的字体和左右边距。测试源码是 UTF-8。
+            local size=({title=17,note=14,side=14})[row[5]] or 15
+            local text=row[6]..(row[7] or "")
+            local _,ascii=text:gsub("[ -~]","")
+            assert((utf8.len(text)-ascii/2)*size+(row[7] and 18 or 0)<=w,text)
+        end
         local action=table.remove(actions,1)
         if action=="B" then return 0 end
         for i,row in ipairs(rows) do

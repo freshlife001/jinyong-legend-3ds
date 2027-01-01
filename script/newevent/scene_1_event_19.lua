@@ -130,7 +130,7 @@ local function Menu_Go()
 	    menu[i]={ JY.Scene[Address[i][1]]["名称"],nil,1};
 	end
 
-    local r=ShowMenu(menu,4,0,200,200,0,0,1,1,24,C_ORANGE, C_WHITE);
+    local r=ShowMenu(menu,4,0,CC.MainSubMenuX,CC.MainSubMenuY+CC.SingleLineHeight,0,0,1,1,CC.DefaultFont,C_ORANGE, C_WHITE);
 
     if r>0 then
 

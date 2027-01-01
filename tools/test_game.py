@@ -146,10 +146,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emulator", action="store_true", help="同时运行 Azahar 标题读档测试")
     parser.add_argument("--events", action="store_true", help="用 Lua 逐事件比对苍龙 kdef 原始指令和分支")
+    parser.add_argument("--layout", action="store_true", help="用 Lua 5.4 检查两版打包后的菜单和对白边界")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         encoding_test(temp)
+        if args.layout:
+            probe = temp / "layout.lua"
+            probe.write_bytes((ROOT / "tests/layout.lua").read_text(encoding="utf8").encode("gbk"))
+            for edition in ("original", "clzr"):
+                subprocess.run([shutil.which("lua5.4") or "lua", "tests/walk_host.lua", "--layout",
+                                edition, temp / edition, probe], cwd=ROOT, check=True)
         if args.events:
             lua = os.getenv("LUA") or shutil.which("lua5.1") or shutil.which("lua")
             if not lua:

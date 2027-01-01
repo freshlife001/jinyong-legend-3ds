@@ -1363,7 +1363,10 @@ function SelectThing(thing,thingnum)    --显示物品菜单
     local xnum=CC.MenuThingXnum;
     local ynum=CC.MenuThingYnum;
 
-	local w=CC.ThingPicWidth*xnum+(xnum-1)*CC.ThingGapIn+2*CC.ThingGapOut;  --总体宽度
+    -- 名称、使用人和数量可能比图标网格宽，文本框按物品说明的容量预留空间。
+    local gridWidth=CC.ThingPicWidth*xnum+(xnum-1)*CC.ThingGapIn
+    local w=math.max(gridWidth,CC.Thing_S["物品说明"][3]*CC.ThingFontSize/2)+2*CC.ThingGapOut
+    local gridX=(CC.ScreenW-gridWidth)/2
 	local h=CC.ThingPicHeight*ynum+(ynum-1)*CC.ThingGapIn+2*CC.ThingGapOut; --物品栏高度
 
 	local dx=(CC.ScreenW-w)/2;
@@ -1415,7 +1418,7 @@ function SelectThing(thing,thingnum)    --显示物品菜单
                 else
  				    boxcolor=C_BLACK;
                 end
-				local boxx=dx+CC.ThingGapOut+x*(CC.ThingPicWidth+CC.ThingGapIn);
+				local boxx=gridX+x*(CC.ThingPicWidth+CC.ThingGapIn);
 				local boxy=y3_1+CC.ThingGapOut+y*(CC.ThingPicHeight+CC.ThingGapIn);
                 lib.DrawRect(boxx,boxy,boxx+CC.ThingPicWidth+1,boxy+CC.ThingPicHeight+1,boxcolor);
                 if thing[id]>=0 then
@@ -2128,54 +2131,62 @@ function DrawString(x,y,str,color,size)         --显示阴影字符串
     lib.DrawStr(x,y,str,color,size,CC.FontName,CC.SrcCharSet,CC.OSCharSet);
 end
 
---显示带框的字符串
---(x,y) 坐标，如果都为-1,则在屏幕中间显示
-function DrawStrBox(x,y,str,color,size)         --显示带框的字符串
-    local ll=#str;
-    local w=size*ll/2+2*CC.MenuBorderPixel;
-	local h=size+2*CC.MenuBorderPixel;
-	if x==-1 then
-        x=(CC.ScreenW-size/2*ll-2*CC.MenuBorderPixel)/2;
-	end
-	if y==-1 then
-        y=(CC.ScreenH-size-2*CC.MenuBorderPixel)/2;
-	end
-
-    DrawBox(x,y,x+w-1,y+h-1,C_WHITE);
-    DrawString(x+CC.MenuBorderPixel,y+CC.MenuBorderPixel,str,color,size);
+-- 游戏脚本使用 GBK，汉字占两个半角位置。换行不能切开双字节字符。
+local function wrapText(text,columns)
+    local lines={}
+    local first,pos=1,1
+    while pos<=#text do
+        local bytes=text:byte(pos)>=128 and 2 or 1
+        if pos-first+bytes>columns then
+            lines[#lines+1]=text:sub(first,pos-1)
+            first=pos
+        end
+        pos=pos+bytes
+    end
+    lines[#lines+1]=text:sub(first)
+    return lines
 end
 
---显示并询问Y/N，如果点击Y，则返回true, N则返回false
---(x,y) 坐标，如果都为-1,则在屏幕中间显示
---改为用菜单询问是否
-function DrawStrBoxYesNo(x,y,str,color,size)        --显示字符串并询问Y/N
-    lib.GetKey();
-    local ll=#str;
-    local w=size*ll/2+2*CC.MenuBorderPixel;
-	local h=size+2*CC.MenuBorderPixel;
-	if x==-1 then
-        x=(CC.ScreenW-size/2*ll-2*CC.MenuBorderPixel)/2;
-	end
-	if y==-1 then
-        y=(CC.ScreenH-size-2*CC.MenuBorderPixel)/2;
-	end
-
-    DrawStrBox(x,y,str,color,size);
-    local menu={{"确定/是",nil,1},
-	            {"取消/否",nil,2}};
-
-	local r=ShowMenu(menu,2,0,x+w-4*size-2*CC.MenuBorderPixel,y+h+CC.MenuBorderPixel,0,0,1,0,CC.DefaultFont,C_ORANGE, C_WHITE)
-
-    if r==1 then
-	    return true;
-	else
-	    return false;
-	end
-
+-- 确认框给下方的选项留出空间，两个框作为整体移动。
+local function textBox(x,y,str,color,size,reserve)
+    local pad=CC.MenuBorderPixel
+    local lines=wrapText(str,math.floor((CC.ScreenW-2*pad)*2/size))
+    local step=size+CC.RowPixel
+    local rows=math.floor((CC.ScreenH-reserve-2*pad+CC.RowPixel)/step)
+    for first=1,#lines,rows do
+        local last=math.min(first+rows-1,#lines)
+        local w=0
+        for i=first,last do w=math.max(w,#lines[i]*size/2) end
+        w=w+2*pad
+        local h=size+2*pad+(last-first)*step
+        local left=limitX(x==-1 and (CC.ScreenW-w)/2 or x,0,CC.ScreenW-w)
+        local top=limitX(y==-1 and (CC.ScreenH-h)/2 or y,0,CC.ScreenH-h-reserve)
+        DrawBox(left,top,left+w-1,top+h-1,C_WHITE)
+        for i=first,last do
+            DrawString(left+pad,top+pad+(i-first)*step,lines[i],color,size)
+        end
+        if last==#lines then return left+w,top+h end
+        ShowScreen()
+        WaitKey()
+        Cls()
+    end
 end
 
+-- x 或 y 为 -1 时在相应方向居中。
+function DrawStrBox(x,y,str,color,size)
+    textBox(x,y,str,color,size,0)
+end
 
---显示字符串并等待击键，字符串带框，显示在屏幕中间
+function DrawStrBoxYesNo(x,y,str,color,size)
+    lib.GetKey()
+    local menu={{"确定/是",nil,1},{"取消/否",nil,2}}
+    local pad,font=CC.MenuBorderPixel,CC.DefaultFont
+    local reserve=pad+2*(font+CC.RowPixel)+pad+1
+    local right,bottom=textBox(x,y,str,color,size,reserve)
+    local r=ShowMenu(menu,2,0,right-4*font-2*pad,bottom+pad,0,0,1,0,font,C_ORANGE,C_WHITE)
+    return r==1
+end
+
 function DrawStrBoxWaitKey(s,color,size)          --显示字符串并等待击键
     lib.GetKey();
     Cls();
@@ -2323,21 +2334,29 @@ function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,se
         num=numShow;
     end
 
-    --计算边框实际宽高
-    local maxlength=0;
+    if num==0 then return 0 end
+    local step=size+CC.RowPixel
+    local columns=math.floor((CC.ScreenW-1-2*CC.MenuBorderPixel)*2/size)
     if x2==0 and y2==0 then
+        local maxlength,rows=0,1
         for i=1,newNumItem do
-            if string.len(newMenu[i][1])>maxlength then
-                maxlength=string.len(newMenu[i][1]);
-            end
+            local label=newMenu[i][1]
+            maxlength=math.max(maxlength,#label)
+            if #label>columns then rows=math.max(rows,#wrapText(label,columns)) end
         end
-        w=size*maxlength/2+2*CC.MenuBorderPixel;        --按照半个汉字计算宽度，一边留4个象素
-        h=(size+CC.RowPixel)*num+CC.MenuBorderPixel;            --字之间留4个象素，上面再留4个象素
+        w=size*math.min(maxlength,columns)/2+2*CC.MenuBorderPixel
+        -- 保留标题的位置，先收紧行距，再按能容纳的选项数滚动。
+        local available=CC.ScreenH-isBox-CC.MenuBorderPixel-y1
+        step=limitX(math.floor(available/num/rows),size+2,step)*rows
+        num=math.min(num,math.max(1,math.floor(available/step)))
+        h=step*num+CC.MenuBorderPixel
     else
         w=x2-x1;
         h=y2-y1;
     end
 
+    x1=limitX(x1,0,CC.ScreenW-isBox-w)
+    y1=limitX(y1,0,CC.ScreenH-isBox-h)
     local start=1;             --显示的第一项
 
 	local current =1;          --当前选择项
@@ -2351,6 +2370,10 @@ function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,se
 	    current=1;
 	end
 
+    if num<newNumItem then
+        start=math.max(1,current-num+1)
+        numShow=num
+    end
     local keyPress =-1;
     local returnValue =0;
 	if isBox==1 then
@@ -2370,9 +2393,15 @@ function ShowMenu(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,se
 	        if i==current then
 	            drawColor=selectColor;
 	        end
-			DrawString(x1+CC.MenuBorderPixel,y1+CC.MenuBorderPixel+(i-start)*(size+CC.RowPixel),
-			           newMenu[i][1],drawColor,size);
-
+            local x,y=x1+CC.MenuBorderPixel,y1+CC.MenuBorderPixel+(i-start)*step
+            local label=newMenu[i][1]
+            if #label<=columns then
+                DrawString(x,y,label,drawColor,size)
+            else
+                for j,line in ipairs(wrapText(label,columns)) do
+                    DrawString(x,y+(j-1)*(size+2),line,drawColor,size)
+                end
+            end
 	    end
 	    ShowScreen();
 		keyPress=waitMenuKey();
@@ -2464,6 +2493,8 @@ function ShowMenu2(menuItem,numItem,numShow,x1,y1,x2,y2,isBox,isEsc,size,color,s
         h=y2-y1;
     end
 
+    x1=limitX(x1,0,CC.ScreenW-1-w)
+    y1=limitX(y1,0,CC.ScreenH-1-h)
     local start=1;             --显示的第一项
 
     local current =1;          --当前选择项
@@ -2987,45 +3018,6 @@ function Cls(x1,y1,x2,y2)                    --清除屏幕
 end
 
 
---产生对话显示需要的字符串，即每隔n个中文字符加一个星号
-function GenTalkString(str,n)              --产生对话显示需要的字符串
-    local tmpstr="";
-    for s in string.gmatch(str .. "*","(.-)%*") do           --去掉对话中的所有*. 字符串尾部加一个星号，避免无法匹配
-        tmpstr=tmpstr .. s;
-    end
-
-    local newstr="";
-    while #tmpstr>0 do
-		local w=0;
-		while w<#tmpstr do
-		    local v=string.byte(tmpstr,w+1);          --当前字符的值
-			if v>=128 then
-			    w=w+2;
-			else
-			    w=w+1;
-			end
-			if w >= 2*n-1 then     --为了避免跨段中文字符
-			    break;
-			end
-		end
-
-        if w<#tmpstr then
-		    if w==2*n-1 and string.byte(tmpstr,w+1)<128 then
-				newstr=newstr .. string.sub(tmpstr,1,w+1) .. "*";
-				tmpstr=string.sub(tmpstr,w+2,-1);
-			else
-				newstr=newstr .. string.sub(tmpstr,1,w)  .. "*";
-				tmpstr=string.sub(tmpstr,w+1,-1);
-			end
-		else
-		    newstr=newstr .. tmpstr;
-			break;
-		end
-	end
-    return newstr;
-end
-
---最简单版本对话
 function Talk(s,personid)            --最简单版本对话
     local flag;
     if personid==0 then
@@ -3038,17 +3030,31 @@ end
 
 
 --复杂版本对话
---s 字符串，必须加上*作为分行，如果里面没有*,则会自动加上
+-- 星号指定分行，超宽的行自动折行。
 function TalkEx(s,headid,flag)          --复杂版本对话
     local picw=100;       --最大头像图片宽高
 	local pich=100;
-	local talkxnum=12;         --对话一行字数
+	local talkxnum=12;         -- 未指定分行的对白沿用每行十二字
 	local talkynum=3;          --对话行数
 	local dx=2;
 	local dy=2;
     local boxpicw=picw+10;
 	local boxpich=pich+10;
-	local boxtalkw=12*CC.DefaultFont+10;
+    -- 带分行标记的对白有些按十六字排版。优先保留原分行和分页，宽度以头像外的空间为限。
+    local available=CC.ScreenW-2*dx-boxpicw-2-1
+    local capacity=math.floor((available-10)/CC.DefaultFont)
+    if not s:find("*",1,true) then capacity=math.min(capacity,talkxnum) end
+    local lines={}
+    for line in (s.."*"):gmatch("(.-)%*") do
+        -- 不让旧对白行尾填充的空格产生额外页。
+        line=line:gsub("%s+$","")
+        while line:sub(-2)=="　" do line=line:sub(1,-3) end
+        for _,part in ipairs(wrapText(line,2*capacity)) do
+            talkxnum=math.max(talkxnum,math.ceil(#part/2))
+            lines[#lines+1]=part
+        end
+    end
+    local boxtalkw=talkxnum*CC.DefaultFont+10;
 	local boxtalkh=boxpich;
 
     local talkBorder=(pich-talkynum*CC.DefaultFont)/(talkynum+1);
@@ -3078,46 +3084,26 @@ function TalkEx(s,headid,flag)          --复杂版本对话
         headid=-1;
     end
 
-	if string.find(s,"*") ==nil then
-	    s=GenTalkString(s,12);
-	end
-
     if CONFIG.KeyRepeat==0 then
 	     lib.EnableKeyRepeat(0,CONFIG.KeyRepeatInterval);
 	end
     lib.GetKey();
 
-    local startp=1
-    local endp;
-    local dy=0;
-    while true do
-        if dy==0 then
-		    Cls();
-            if headid>=0 then
-                DrawBox(xy[flag].headx, xy[flag].heady, xy[flag].headx + boxpicw, xy[flag].heady + boxpich,C_WHITE);
-				local w,h=lib.PicGetXY(1,headid*2);
-                local x=(picw-w)/2;
-				local y=(pich-h)/2;
-				lib.PicLoadCache(1,headid*2,xy[flag].headx+5+x,xy[flag].heady+5+y,1);
-            end
-            DrawBox(xy[flag].talkx, xy[flag].talky, xy[flag].talkx +boxtalkw, xy[flag].talky + boxtalkh,C_WHITE);
+    local pos=xy[flag]
+    for first=1,#lines,talkynum do
+        Cls()
+        if headid>=0 then
+            DrawBox(pos.headx,pos.heady,pos.headx+boxpicw,pos.heady+boxpich,C_WHITE)
+            local w,h=lib.PicGetXY(1,headid*2)
+            lib.PicLoadCache(1,headid*2,pos.headx+5+(picw-w)/2,pos.heady+5+(pich-h)/2,1)
         end
-        endp=string.find(s,"*",startp);
-        if endp==nil then
-            DrawString(xy[flag].talkx + 5, xy[flag].talky + 5+talkBorder + dy * (CC.DefaultFont+talkBorder),string.sub(s,startp),C_WHITE,CC.DefaultFont);
-            ShowScreen();
-            WaitKey();
-            break;
-        else
-            DrawString(xy[flag].talkx + 5, xy[flag].talky + 5+talkBorder + dy * (CC.DefaultFont+talkBorder),string.sub(s,startp,endp-1),C_WHITE,CC.DefaultFont);
+        DrawBox(pos.talkx,pos.talky,pos.talkx+boxtalkw,pos.talky+boxtalkh,C_WHITE)
+        for i=first,math.min(first+talkynum-1,#lines) do
+            DrawString(pos.talkx+5,pos.talky+5+talkBorder+(i-first)*(CC.DefaultFont+talkBorder),
+                       lines[i],C_WHITE,CC.DefaultFont)
         end
-        dy=dy+1;
-        startp=endp+1;
-        if dy>=talkynum then
-            ShowScreen();
-            WaitKey();
-            dy=0;
-        end
+        ShowScreen()
+        WaitKey()
     end
 
     if CONFIG.KeyRepeat==0 then

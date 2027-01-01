@@ -1,9 +1,10 @@
 -- 无画面回归后端（Lua 5.4）。用内存模拟 3DS 的 Byte 和地图 API。
 -- 沿用正式 Lua 的移动、菜单、事件、战斗 AI、伤害和奖励逻辑，不预置剧情标志。
 local scenes=arg[1]=="--scenes"
-local original=scenes and arg[2]=="original"
+local layout=arg[1]=="--layout"
+local original=(scenes or layout) and arg[2]=="original"
 local root=original and "" or "mods/clzr/"
-SavePath=scenes and "" or arg[2].."/"
+SavePath=(scenes or layout) and "" or arg[2].."/"
 CONFIG={Type=0,Rotate=0,Width=400,Height=240,XScale=18,YScale=9,FastShowScreen=0,
     OSCharSet=0,ScriptPath=root.."script/",OldEventPath=root.."script/oldevent/",
     DataPath=root.."data/",SoundPath="",PicturePath="",SkipLegacyImport=true}
@@ -76,7 +77,8 @@ end
 function lib.SetWarMap(x,y,l,v)
     if x>=0 and y>=0 and x<64 and y<64 then war[l][y*64+x]=v end
 end
-dofile("script/jymain.lua")
+if layout then CONFIG.ScriptPath=arg[3].."/script/" end
+dofile(layout and CONFIG.ScriptPath.."jymain.lua" or "script/jymain.lua")
 -- Lua 5.1 的 random 会将实数上界截断为整数。
 function Rnd(i) return math.random(math.modf(i)+0)-1 end
 IncludeFile()
@@ -85,6 +87,14 @@ SetGlobal()
 SetModify()
 CC.R_IDXFilename[0]=template.."ranger.idx"
 CONFIG.DataPath=template
+if layout then
+    for i=1,3 do CC.R_IDXFilename[i]=template.."r"..i..".idx" end
+    SavePath=arg[3].."/"
+    CONFIG.Version="0.0.0"
+    CONFIG.PicturePath="pic/"
+    dofile(arg[4])
+    return
+end
 -- 源文件对白未生成运行时字节索引。跳过纯显示，不跳过选择和事件分支。
 ReadTalk=function(id) return tostring(id) end
 DrawSMap=noop
@@ -92,6 +102,7 @@ WarDrawMap=noop
 if scenes then
     LoadRecord(0)
     dofile("tests/scene_transitions.lua")
+    if original then dofile("tests/inn_travel.lua") end
     return
 end
 dofile(arg[1])
