@@ -5,7 +5,7 @@
 --保存C程序读取的参数和lua程序中需要经常调整的参数。lua的其他参数仍然放在jyconst.lua中
 
 CONFIG={};
-CONFIG.Version="0.7.5"    -- 两版主菜单和下屏共用的版本号
+CONFIG.Version="0.7.6"    -- 两版主菜单和下屏共用的版本号
 
 CONFIG.Debug=1;         --输出调试和错误信息，=0不输出 =1 输出信息在debug.txt和error.txt到当前目录
 

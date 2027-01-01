@@ -11,9 +11,9 @@
 Lua 源码和对白文本使用 UTF-8，打包时自动转换为 3DS 引擎使用的 GBK。
 
 音频兼容性（原版和苍龙逐日）
-  真机沿用 CSND。Citra 建议使用 HLE 音频模式，识别成功后自动启用 NDSP，无需额外安装 DSP 固件。
+  真机沿用 CSND。Citra、Azahar 和 ZETA 的 3DS Pro 核心优先使用 NDSP，建议使用 HLE 音频模式，无需额外安装 DSP 固件。
   Citra 2018 使用默认虚拟 SD 卡目录时也可识别。无法识别模拟器或 NDSP 初始化失败时，游戏回退到 CSND。
-  排查无声时，可在虚拟 SD 卡的 /3ds/jinyong-legend/logs/game.log 中查看最近的 [AUDIO] 记录，确认使用 Citra NDSP 或 CSND。
+  排查无声时，可在虚拟 SD 卡的 /3ds/jinyong-legend/logs/game.log 中查看最近的 [AUDIO] 记录，确认使用 NDSP 或 CSND。
 
 下屏地图与修改器（原版和苍龙逐日）
   启动和重启游戏时地图默认收起。点“打开地图”可查看当前位置，点“关闭地图”后移动不再触发地图重绘。
@@ -26,6 +26,7 @@ Lua 源码和对白文本使用 UTF-8，打包时自动转换为 3DS 引擎使�
 
 自动化测试（在工程根目录运行）
   python3 tools/test_game.py             检查两版源码、打包后的中文字串和对白索引，需要 Python 3 和 Pillow。
+  python3 tools/test_audio.py            在 macOS 上用 Azahar 核心检查两版 .3ds 的 NDSP 和标题音乐输出，需要 cc 和 FFmpeg。
   python3 tools/test_game.py --emulator   追加苍龙新开档、保存和标题读档测试。先用 make clzr-cia 构建当前版本。
 模拟器测试使用 RetroArch、Azahar 核心、ctrtool 和 makerom。RETROARCH、AZAHAR_CORE、CTRTOOL、MAKEROM 可指定工具路径。
 每次使用新的虚拟 SD 卡。测试成功自动清理，失败时在 build/clzr/regression-* 保留模拟器日志和存档快照。

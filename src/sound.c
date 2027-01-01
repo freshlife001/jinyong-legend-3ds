@@ -51,12 +51,12 @@ static bool startNdsp(void)
         rc = ndspInit();
     }
     if (R_FAILED(rc)) {
-        audioError("Citra ndspInit", rc);
+        audioError("ndspInit", rc);
         return false;
     }
     ndspSetOutputMode(NDSP_OUTPUT_STEREO);
     backend = AudioNdsp;
-    diagnosticsLog("AUDIO", "Citra NDSP");
+    diagnosticsLog("AUDIO", "NDSP");
     return true;
 }
 
@@ -71,11 +71,13 @@ static void startCsnd(void)
     diagnosticsLog("AUDIO", "CSND");
 }
 
-static bool isCitra(void)
+static bool isCitraFamily(void)
 {
     s64 id = 0;
     if (R_FAILED(svcGetSystemInfo(&id, 0x20000, 0))) return false;
-    if (id != 0) return id == 1; // Citra = 1, Azahar = 2.
+    // ZETA's 3DS Pro core shares Azahar's ID and accepts CSND commands
+    // without producing sound. Both support the same NDSP path as Citra.
+    if (id != 0) return id == 1 || id == 2;
 
     // Citra 2018 predates emulator IDs. Require both its stubbed kernel
     // memory counter and its virtual SD layout, never just an unknown ID.
@@ -89,7 +91,7 @@ static bool isCitra(void)
 
 void soundInit(void)
 {
-    if (isCitra() && startNdsp()) return;
+    if (isCitraFamily() && startNdsp()) return;
     startCsnd();
 }
 
